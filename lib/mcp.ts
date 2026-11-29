@@ -2,6 +2,7 @@ import {McpServer,createMcpHandler,type AuthInfo} from '@modelcontextprotocol/se
 import {z} from 'zod/v4';
 import {AUTHORING_SCOPE,LIVE_SCOPE,canonicalOrigin,type ResourceScope} from './oauth-core';
 import {getPublicWorkspace} from './workspace';
+import {MAX_MCP_BODY} from './mcp-http';
 import {registerAssetsTools} from './mcp/assets';
 import {registerAuthoringTools} from './mcp/authoring';
 import {registerBrandingTools} from './mcp/branding';
@@ -82,12 +83,22 @@ function result(operation:string,value:unknown,identity:McpIdentity){let output=
 function ensureCoverage(input:Record<string,unknown>){const patch=input.patch as Record<string,unknown>|undefined;const candidate=(patch?.content??input.content) as {mode?:string;hebrewGroups?:{sourceId:string;blockIds:string[]}[];transliterationGroups?:{sourceId:string;blockIds:string[]}[]}|undefined;if(candidate?.mode!=='bilingual')return;const sequence=(groups:typeof candidate.hebrewGroups)=>groups?.flatMap(group=>group.blockIds.map(blockId=>`${group.sourceId}\0${blockId}`));if(JSON.stringify(sequence(candidate.hebrewGroups))!==JSON.stringify(sequence(candidate.transliterationGroups)))throw Error('Hebrew and transliteration must use the same ordered source blocks')}
 
 // A server built without a live operation (tests that only list tools) answers live calls in words.
+/**
+ * 2026-07-28 cache hints. The tool list differs per deployment (its congregation) and changes when a
+ * layout is published, because create_draft and friends list the layout ids, so it is never shared
+ * across authorization contexts: `private`. Layouts are published rarely, by hand, and the server
+ * itself re-reads them at most every 30 s (REGISTRY_REFRESH_MS); five minutes keeps a client that
+ * honours the hint within a few minutes of a new layout without re-listing 133 tools on every turn.
+ * The server validates every call against the fresh list, so a client holding an older list (Claude
+ * may keep one for hours whatever this says) is refused nothing it should be allowed.
+ */
+export const TOOLS_LIST_CACHE_HINT={ttlMs:5*60_000,cacheScope:'private'} as const;
 const NO_LIVE_OPERATION:LiveOperation=async()=>({ok:false,refused:'Live control is not available on this server. Nothing was sent.'});
 /** `extraAreas` exists for tests: a fixture area proves the gate before a real live tool is registered. */
 export function createAuthoringMcpHandler(authoringOperation:AuthoringOperation,identify:()=>McpIdentity=workspaceIdentity,extraAreas:ScopedArea[]=[],liveOperation:LiveOperation=NO_LIVE_OPERATION){
  return createMcpHandler(({authInfo})=>{
   const identity=identify(),granted=new Set(authInfo?.scopes??[]);
-  const server=new McpServer({name:`${identity.shortName} Overlay Authoring`,version:'1.0.0'},{instructions:instructions(identity)});
+  const server=new McpServer({name:`${identity.shortName} Overlay Authoring`,version:'1.0.0'},{instructions:instructions(identity),cacheHints:{'tools/list':TOOLS_LIST_CACHE_HINT}});
   const registerFor=({scope,operation}:ScopedArea):RegisterTool=>(name:string,description:string,inputSchema:z.ZodObject,annotations)=>{
    const writes=annotations.readOnlyHint===false,schema=inputSchema.extend({workspace:writes?workspaceField(identity):workspaceField(identity).optional()});
    server.registerTool(name,{description,inputSchema:schema.shape,annotations},async (input:Record<string,unknown>)=>{
@@ -103,5 +114,5 @@ export function createAuthoringMcpHandler(authoringOperation:AuthoringOperation,
   };
   for(const area of [...AREAS,...extraAreas])area.register(registerFor(area),identity);
   return server;
- },{responseMode:'json'});
+ },{responseMode:'json',maxRequestBodySize:MAX_MCP_BODY});
 }

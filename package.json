@@ -22,7 +22,7 @@
     "rehearsal:check": "node node_modules/tsx/dist/cli.mjs scripts/check-rehearsal.mjs"
   },
   "dependencies": {
-    "@modelcontextprotocol/server": "^2.0.0",
+    "@modelcontextprotocol/server": "^2.4.0",
     "@sparticuz/chromium": "153.0.0",
     "lucide-react": "^1.31.0",
     "next": "16.3.5",
