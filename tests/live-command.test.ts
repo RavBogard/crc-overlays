@@ -120,3 +120,12 @@ test('the console WebMCP tool sends its commands as mcp, and the page buttons do
  assert.match(page,/\.\.\.\(source\?\{source\}:\{\}\)/,'the tag is added only when given, so a person\'s press sends the body it always did');
  assert.equal(page.match(/undefined,undefined,'mcp'\)/g)?.length,1,'one call site tags, the WebMCP one');
 });
+
+test('the console WebMCP tool cannot cut: clearing at once stays a button for the person at the console',()=>{
+ const page=readFileSync(fileURLToPath(new URL('../app/console.tsx',import.meta.url)),'utf8');
+ const start=page.indexOf("name:'set_overlay_cue'"),tool=page.slice(start,page.indexOf('return command(',start));
+ assert.ok(start>0&&tool.length>0,'the WebMCP tool is found');
+ assert.match(tool,/enum:\['in','clear'\]/,'the schema offers in and clear only');
+ assert.match(tool,/!\['in','clear'\]\.includes\(value\.action\)/,'execute refuses anything else, cut included');
+ assert.doesNotMatch(tool,/'cut'|immediately/,'cut is neither offered nor described');
+});
