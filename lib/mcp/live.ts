@@ -2,6 +2,7 @@ import {randomUUID} from 'node:crypto';
 import {z} from 'zod/v4';
 import {COMMAND_ID_PATTERN,SERVICE_REF_PATTERN,readCommandAnswer,type LastPress,type LiveCommandAnswer,type LiveCommandBody} from '../live-command';
 import {panelNeighbour,type PanelCue} from '../panel-navigation';
+import {CONFIRM_TTL_MS,ConfirmStoreUnavailable,argumentsHash,callerHash,checkConfirmToken,issueConfirmToken,type ConfirmRefusal,type ConfirmStore} from '../live-confirm';
 import type {McpIdentity,RegisterTool} from './shared';
 
 // Live control of the output (Track V, V3). Every tool here needs crc.live (lib/mcp.ts) and is
@@ -14,24 +15,28 @@ function commandFields(identity:McpIdentity){return {
  commandId:z.string().regex(COMMAND_ID_PATTERN,{message:'commandId must be 8-80 letters, digits, - or _.'}).optional().describe('Your own id for this press (8-80 letters, digits, - or _). Retrying with the same id replays the first answer instead of pressing twice. Recorded in the cue log.'),
  serviceId:z.string().regex(SERVICE_REF_PATTERN,{message:'serviceId must be a prepared service id (a UUID).'}).optional().describe('The prepared service this press belongs to, when you know it.'),
  ifRevision:z.number().int().nonnegative().optional().describe('Only act if the live state is still at this revision (get_live_state reports it); otherwise nothing changes and you are told.'),
- override:z.boolean().optional().describe(`Act even though a ${identity.shortName} Companion deck pressed a button within the deck guard window. Needs a reason.`),
+ override:z.boolean().optional().describe(`Take the output from the person at the ${identity.shortName} Companion deck: act even though the deck pressed a button within the deck guard window. Needs a reason, and takes two calls: the first only previews and returns a confirmToken; show the person, and call again with the token only after they say yes.`),
  reason:z.string().min(1).max(300).optional().describe('Why you are overriding the deck guard. Returned in the result and written to the server log.'),
+ confirmToken:z.string().min(1).max(1024).regex(/^[A-Za-z0-9._-]+$/,{message:'confirmToken is the exact value a preview returned.'}).optional().describe(`Leave this out on the first call. clear_now, and any call with override:true, change nothing the first time: they return a preview of what would happen and a confirmToken. Show the person; only after they say yes, call again with exactly the same arguments plus this token. It works once, for this connection, this tool and these arguments, for ${CONFIRM_TTL_MS/60_000} minutes.`),
 }}
+const TWO_STEP=' Two steps: the first call changes nothing and returns a preview with a confirmToken; show the person, and call again with the same arguments and the token only after they say yes.';
+const OVERRIDE_TWO_STEP='Refused while a Companion deck pressed within the deck guard window unless override:true with a reason; an override takes two calls (the first previews and returns a confirmToken; call again with it only after the person says yes).';
 
 export function registerLiveTools(register:RegisterTool,identity:McpIdentity){
  const command=commandFields(identity),output=`the live ${identity.shortName} output`;
  register('get_live_state',`Read ${output}: the requested graphic and revision, whether a graphics browser has confirmed rendering it, the scan card, the resting-logo preference, when each kind of controller last pressed (Companion deck, console, agent) and whether the deck guard is holding agents back. Changes nothing.`,z.object({target}).strict(),{title:"Read the live output",readOnlyHint:true,openWorldHint:false});
- register('show_graphic',`Put one published graphic on ${output} with its In animation, as a Show cue button does. Refused while a Companion deck pressed within the deck guard window unless override:true with a reason. Waits up to 3 seconds for a graphics browser to confirm and says whether one did.`,z.object({cueId,...command}).strict(),{title:"Show a graphic live",readOnlyHint:false,destructiveHint:true,openWorldHint:false});
- register('take_out',`Animate one graphic off ${output}, only if it is the graphic on screen now; anything else is left alone and nothing is sent. The scan card and the resting logo are untouched.`,z.object({cueId,...command}).strict(),{title:"Take a graphic off live",readOnlyHint:false,destructiveHint:true,openWorldHint:false});
- register('animate_out',`Animate whatever graphic is on ${output} off, as the Animate out button does. The scan card and the resting-logo preference are untouched.`,z.object(command).strict(),{title:"Animate the live graphic out",readOnlyHint:false,destructiveHint:true,openWorldHint:false});
- register('clear_now',`Clear ${output} at once with no animation, as the CLEAR NOW button does. It also removes the scan card and turns the resting-logo preference off, which stays off until someone turns it on again. Pass immediate:true to confirm; animate_out is the gentle alternative.`,z.object({immediate:z.literal(true,{error:'clear_now cuts everything off at once, including the scan card and the resting logo. Pass immediate:true to confirm, or use animate_out.'}),...command}).strict(),{title:"Clear the live output now",readOnlyHint:false,destructiveHint:true,idempotentHint:true,openWorldHint:false});
- register('next_panel',`Show the next panel of the multipart set on ${output} (from "— 02 of 03" to 03, wrapping from the last to 01), worked out on the server from the live graphic and the catalog, as the deck's Next panel button does. Refused, with nothing sent, when the live graphic is not part of a set.`,z.object(command).strict(),{title:"Show the next panel live",readOnlyHint:false,destructiveHint:true,openWorldHint:false});
- register('previous_panel',`Show the previous panel of the multipart set on ${output} (wrapping from 01 to the last), as the deck's Previous panel button does. Refused, with nothing sent, when the live graphic is not part of a set.`,z.object(command).strict(),{title:"Show the previous panel live",readOnlyHint:false,destructiveHint:true,openWorldHint:false});
- register('set_scan_card',`Turn the scan card on or off on ${output}, optionally with a page label (12 characters or fewer; null clears it). Turning it on without a page keeps the page it has.`,z.object({on:z.boolean(),page:z.string().max(12).nullable().optional(),...command}).strict(),{title:"Set the scan card",readOnlyHint:false,destructiveHint:true,idempotentHint:true,openWorldHint:false});
- register('set_resting_logo',`Turn the resting-logo preference on or off for ${output}. This is a preference only: the output hides the mark under any graphic or the scan card, and nothing reports whether it is actually on screen.`,z.object({on:z.boolean(),...command}).strict(),{title:"Set the resting logo",readOnlyHint:false,destructiveHint:true,idempotentHint:true,openWorldHint:false});
+ register('show_graphic',`Put one published graphic on ${output} with its In animation, as a Show cue button does. ${OVERRIDE_TWO_STEP} Waits up to 3 seconds for a graphics browser to confirm and says whether one did.`,z.object({cueId,...command}).strict(),{title:"Show a graphic live",readOnlyHint:false,destructiveHint:true,openWorldHint:false});
+ register('take_out',`Animate one graphic off ${output}, only if it is the graphic on screen now; anything else is left alone and nothing is sent. The scan card and the resting logo are untouched. ${OVERRIDE_TWO_STEP}`,z.object({cueId,...command}).strict(),{title:"Take a graphic off live",readOnlyHint:false,destructiveHint:true,openWorldHint:false});
+ register('animate_out',`Animate whatever graphic is on ${output} off, as the Animate out button does. The scan card and the resting-logo preference are untouched. ${OVERRIDE_TWO_STEP}`,z.object(command).strict(),{title:"Animate the live graphic out",readOnlyHint:false,destructiveHint:true,openWorldHint:false});
+ register('clear_now',`Clear ${output} at once with no animation, as the CLEAR NOW button does. It also removes the scan card and turns the resting-logo preference off, which stays off until someone turns it on again. Pass immediate:true; animate_out is the gentle alternative.${TWO_STEP}`,z.object({immediate:z.literal(true,{error:'clear_now cuts everything off at once, including the scan card and the resting logo. Pass immediate:true to confirm, or use animate_out.'}),...command}).strict(),{title:"Clear the live output now",readOnlyHint:false,destructiveHint:true,idempotentHint:true,openWorldHint:false});
+ register('next_panel',`Show the next panel of the multipart set on ${output} (from "— 02 of 03" to 03, wrapping from the last to 01), worked out on the server from the live graphic and the catalog, as the deck's Next panel button does. Refused, with nothing sent, when the live graphic is not part of a set. ${OVERRIDE_TWO_STEP}`,z.object(command).strict(),{title:"Show the next panel live",readOnlyHint:false,destructiveHint:true,openWorldHint:false});
+ register('previous_panel',`Show the previous panel of the multipart set on ${output} (wrapping from 01 to the last), as the deck's Previous panel button does. Refused, with nothing sent, when the live graphic is not part of a set. ${OVERRIDE_TWO_STEP}`,z.object(command).strict(),{title:"Show the previous panel live",readOnlyHint:false,destructiveHint:true,openWorldHint:false});
+ register('set_scan_card',`Turn the scan card on or off on ${output}, optionally with a page label (12 characters or fewer; null clears it). Turning it on without a page keeps the page it has. ${OVERRIDE_TWO_STEP}`,z.object({on:z.boolean(),page:z.string().max(12).nullable().optional(),...command}).strict(),{title:"Set the scan card",readOnlyHint:false,destructiveHint:true,idempotentHint:true,openWorldHint:false});
+ register('set_resting_logo',`Turn the resting-logo preference on or off for ${output}. This is a preference only: the output hides the mark under any graphic or the scan card, and nothing reports whether it is actually on screen. ${OVERRIDE_TWO_STEP}`,z.object({on:z.boolean(),...command}).strict(),{title:"Set the resting logo",readOnlyHint:false,destructiveHint:true,idempotentHint:true,openWorldHint:false});
 }
 
-export type LiveContext={actor:string;extra:Record<string,unknown>|undefined;identity:McpIdentity};
+/** `clientId` is the verified token's OAuth client; with `actor` and `extra.liveController` it is the caller a confirmToken is bound to. */
+export type LiveContext={actor:string;clientId?:string|null;extra:Record<string,unknown>|undefined;identity:McpIdentity};
 export type LiveOperation=(operation:string,input:Record<string,unknown>,context:LiveContext)=>Promise<unknown>;
 export type LiveDeps={
  /** runMcpCommand from lib/live-command.ts: source mcp, this connection's controller, a clock sequence. */
@@ -46,6 +51,12 @@ export type LiveDeps={
  ackWaitMs?:number;
  pollMs?:number;
  log?:(line:string)=>void;
+ /**
+  * The two-step yes (lib/live-confirm.ts): the sealing key for a workspace (null when the deployment
+  * has no secret to derive it from) and the Postgres record of spent tokens. Left out, every call that
+  * needs a yes is refused with nothing sent.
+  */
+ confirm?:{key:(workspaceId:string)=>Buffer|null;store:ConfirmStore};
 };
 
 type Renderer={revision:number;cue:string|null;phase:string};
@@ -88,6 +99,14 @@ function onScreen(state:LiveRead){
 function liveSummary(state:LiveRead){return {cue:state.cue?{id:state.cue,name:state.name}:null,scanCard:state.bug,restingLogoPreference:state.logo?'on':'off'}}
 
 const refuse=(refused:string,extra:Record<string,unknown>={})=>({ok:false,refused,...extra});
+const CONFIRM_REFUSALS:Record<ConfirmRefusal,string>={
+ unreadable:'This confirmToken was not issued by this connection for this congregation, or it has been altered, so it cannot be used.',
+ workspace:'This confirmToken was issued for another congregation, so it cannot be used here.',
+ tool:'This confirmToken was issued for a different live tool, so it cannot be used for this one.',
+ caller:'This confirmToken was issued to a different connection or person, so it cannot be used by this one.',
+ arguments:'The arguments are not the ones the preview was made for, so the person has not agreed to this call.',
+ expired:`This confirmToken has expired (a token lasts ${CONFIRM_TTL_MS/60_000} minutes, because the output moves on quickly during a service).`,
+};
 
 export function createLiveOperation(deps:LiveDeps):LiveOperation{
  const now=deps.now??Date.now,sleep=deps.sleep??(ms=>new Promise<void>(resolve=>setTimeout(resolve,ms))),ackWaitMs=deps.ackWaitMs??3000,pollMs=deps.pollMs??250;
@@ -108,7 +127,8 @@ export function createLiveOperation(deps:LiveDeps):LiveOperation{
   return {acknowledged:false,status:moving?'in transition':'not yet',waitedMs:now()-started,sentence:moving?`A graphics browser was still animating after ${Math.round(ackWaitMs/1000)} seconds. The press was accepted (revision ${revision}); read get_live_state to confirm.`:`No graphics browser confirmed revision ${revision} within ${Math.round(ackWaitMs/1000)} seconds. The press was accepted; read get_live_state, and check the output is open.`};
  }
 
- return async (operation,input,{extra,identity})=>{
+ return async (operation,input,context)=>{
+  const {extra,identity}=context;
   const where=`the live ${identity.shortName} output`;
   if(input.target!=='live')return refuse(`There is no rehearsal output to ${operation==='get_live_state'?'read':'send to'}: this connection controls ${where} only, and a separate rehearsal output is a later plan. Nothing was ${operation==='get_live_state'?'read':'sent'}. Pass target:'live' to ${operation==='get_live_state'?'read':'act on'} ${where}.`);
   let minutes:number;try{minutes=deps.guardMinutes()}catch{return refuse(`This congregation's deck guard setting (WORKSPACE_DECK_GUARD_MINUTES) is invalid, so live control is held back. Nothing was ${operation==='get_live_state'?'read':'sent'}. Ask an administrator to fix it.`)}
@@ -130,22 +150,24 @@ export function createLiveOperation(deps:LiveDeps):LiveOperation{
    return refuse(sentence,{deckGuard:guard});
   }
 
-  let body:Omit<LiveCommandBody,'clientId'|'sequence'|'commandId'>,did:string,extraResult:Record<string,unknown>={};
+  let body:Omit<LiveCommandBody,'clientId'|'sequence'|'commandId'>,did:string,would:string,extraResult:Record<string,unknown>={};
   const cueName=async(id:string)=>{try{return (await deps.catalog()).cues.find(cue=>cue.id===id)??null}catch{return null}};
   if(operation==='show_graphic'){
    const id=String(input.cueId),cue=await cueName(id);
    if(!cue)return refuse(`No graphic with id '${id}' is in the ${identity.shortName} live catalog. Nothing was sent. list_catalog names every published graphic and its id.`);
    const alias=(cue as PanelCue&{aliasOf?:unknown}).aliasOf;
    if(cue.hidden)return refuse(`'${cue.name}' (${id}) is hidden from operators${typeof alias==='string'?`; it stands in for '${alias}'`:''}. Nothing was sent. Show the graphic list_catalog lists instead.`);
-   body={action:'in',cue:id};did=`Asked the output to show '${cue.name}'.`;
+   body={action:'in',cue:id};did=`Asked the output to show '${cue.name}'.`;would=`Put '${cue.name}' on the output with its In animation.`;
   }else if(operation==='take_out'){
    const id=String(input.cueId);
    if(before.cue!==id)return refuse(`'${id}' is not the graphic on screen now (${before.cue?`that is '${before.name??before.cue}'`:'nothing is'}), so there is nothing to take out. Nothing was sent.`,{live:liveSummary(before)});
-   body={action:'out',cue:id,ifCue:id};did=`Asked the output to animate '${before.name??id}' out.`;
+   body={action:'out',cue:id,ifCue:id};did=`Asked the output to animate '${before.name??id}' out.`;would=`Animate '${before.name??id}' off the output. The scan card and the resting-logo preference stay as they are.`;
   }else if(operation==='animate_out'){
    body={action:'clear',cue:null};did=before.cue?`Asked the output to animate '${before.name??before.cue}' out. The scan card and the resting-logo preference are unchanged.`:'Nothing was on screen; the output was asked to stay clear. The scan card and the resting-logo preference are unchanged.';
+   would=before.cue?`Animate '${before.name??before.cue}' off the output. The scan card and the resting-logo preference stay as they are.`:'Nothing is on screen now; the output would be asked to stay clear. The scan card and the resting-logo preference stay as they are.';
   }else if(operation==='clear_now'){
    body={action:'cut',cue:null};did=`Cleared the output at once, with no animation. This also removed the scan card${before.bug.on?'':' (it was off)'} and turned the resting-logo preference off${before.logo?'':' (it was off)'}; the logo stays off until someone turns it on again.`;
+   would=`Clear the output at once, with no animation: ${before.cue?`'${before.name??before.cue}' goes`:'nothing is on screen now, but the frame is cleared'}, the scan card is removed${before.bug.on?'':' (it is off now)'} and the resting-logo preference is turned off${before.logo?'':' (it is off now)'}, staying off until someone turns it on again. This cannot be undone with one press: putting things back means showing the graphic, the scan card and the logo again.`;
    extraResult={alsoCleared:{scanCard:true,restingLogoPreference:'off'}};
   }else if(operation==='next_panel'||operation==='previous_panel'){
    const step=operation==='next_panel'?1:-1;
@@ -154,15 +176,48 @@ export function createLiveOperation(deps:LiveDeps):LiveOperation{
    const found=panelNeighbour(cues,before.cue,step);
    if(!found)return refuse(`'${before.name??before.cue}' is not part of a multipart set with a published ${step===1?'next':'previous'} panel, so there is nothing to step to. Nothing was sent. Use show_graphic with the graphic you want.`,{live:liveSummary(before)});
    // Relative to what was read: if the deck moved in between, the relay refuses rather than stepping from the wrong panel.
-   body={action:'in',cue:found.to.id,ifCue:before.cue};did=`Stepped from '${found.from.name}' to '${found.to.name}'.`;extraResult={from:{id:found.from.id,name:found.from.name},to:found.to};
+   body={action:'in',cue:found.to.id,ifCue:before.cue};did=`Stepped from '${found.from.name}' to '${found.to.name}'.`;would=`Step from '${found.from.name}' to '${found.to.name}'.`;extraResult={from:{id:found.from.id,name:found.from.name},to:found.to};
   }else if(operation==='set_scan_card'){
    const on=input.on===true,page=on?(input.page===undefined?before.bug.page:input.page as string|null):null;
    body={action:'bug',cue:null,bug:{on,page}};did=on?`Asked the output to show the scan card${page?` with page '${page}'`:' with no page'}.`:'Asked the output to remove the scan card.';
+   would=on?`Show the scan card${page?` with page '${page}'`:' with no page'}.`:'Remove the scan card.';
   }else if(operation==='set_resting_logo'){
    const on=input.on===true;
-   body={action:'logo',cue:null,logo:{on}};did=`Set the resting-logo preference ${on?'on':'off'}. This is the preference only: the output hides the mark under any graphic or the scan card, and nothing here reports whether it is on screen.`;
+   body={action:'logo',cue:null,logo:{on}};would=`Set the resting-logo preference ${on?'on':'off'} (a preference only: the output hides the mark under any graphic or the scan card).`;did=`Set the resting-logo preference ${on?'on':'off'}. This is the preference only: the output hides the mark under any graphic or the scan card, and nothing here reports whether it is on screen.`;
    extraResult={restingLogoPreference:on?'on':'off',visibility:'not reported'};
   }else return refuse(`${operation} is not a live tool. Nothing was sent.`);
+
+  // The two-step yes: clear_now always, and any call that takes the output from the deck. Every check
+  // above has run, so a preview is refused exactly where the real call would be.
+  const needsYes=operation==='clear_now'||override;
+  const token=typeof input.confirmToken==='string'?input.confirmToken:null;
+  let confirmed:Record<string,unknown>|undefined;
+  if(!needsYes&&token!==null)return refuse(`${operation} without override:true needs no confirmation, so this confirmToken does not belong to this call. Nothing was sent. Call ${operation} again without confirmToken, or with the exact arguments the preview was made for.`);
+  if(needsYes){
+   const controller=typeof extra?.liveController==='string'?extra.liveController:null;
+   if(!controller)return refuse('This connection has no live controller identity. Reconnect it and try again. Nothing was sent.');
+   let key:Buffer|null=null;try{key=deps.confirm?.key(identity.workspaceId)??null}catch{key=null}
+   if(!key||!deps.confirm)return refuse(`${operation} needs a confirmed yes, and this server cannot seal one (no relay secret or control key is configured). Nothing was sent. Ask an administrator, or use the Companion deck or the console.`);
+   const binding={workspaceId:identity.workspaceId,tool:operation,caller:callerHash({actor:context.actor,clientId:context.clientId??null,liveController:controller}),args:argumentsHash(input)};
+   const why=operation==='clear_now'?'clear_now cuts the output at once and also removes the scan card and turns the resting logo off, which the person running the service sees immediately.':'override:true takes the output from the person at the Companion deck.';
+   if(token===null){
+    const issued=issueConfirmToken(binding,key,now(),before.revision),expiresAt=new Date(issued.expiresAt).toISOString(),press=before.lastPress;
+    return {ok:true,executed:false,status:'awaiting_confirmation',tool:operation,target:'live',
+     nothingHappened:`Nothing has happened yet: ${operation} was not sent and ${where} is unchanged.`,
+     why,wouldDo:would,
+     onScreenNow:{sentence:onScreen(before),revision:before.revision,...liveSummary(before)},
+     ...(override?{override:{reason},deck:{...guard,lastPress:press?{companion:iso(press.companion),console:iso(press.control),agent:iso(press.mcp)}:null,controllersConnected:before.controllers,sentence:guard.active===null?'The live service does not report deck presses, so nobody can tell whether someone at a Companion deck is running the output.':guard.lastCompanionPressAt?`A ${identity.shortName} Companion deck last pressed ${ago(guard.sinceMs??0)} ago${guard.active?`, inside the ${minutes}-minute deck guard: the person at the deck has the output`:''}.`:`No ${identity.shortName} Companion deck press is on record.`}}:{}),
+     confirmToken:issued.token,expiresAt,expiresInSeconds:Math.round(CONFIRM_TTL_MS/1000),
+     nextStep:`Tell the person what will happen (wouldDo, and what is on screen now). Only after they say yes, call ${operation} again with exactly the same arguments plus confirmToken. The token works once, for this connection, this tool and these arguments, until ${expiresAt}. If they say no, do nothing.`};
+   }
+   const checked=checkConfirmToken(token,key,binding,now());
+   if(!checked.ok)return refuse(`${CONFIRM_REFUSALS[checked.reason]} Nothing was sent. Call ${operation} again without confirmToken to get a fresh preview, show it to the person, and use the new token only after they say yes.`,{confirmation:checked.reason});
+   let spent:boolean;
+   try{spent=await deps.confirm.store.spend({id:checked.id,workspaceId:identity.workspaceId,tool:operation,expiresAt:checked.expiresAt},now())}
+   catch(error){return refuse(error instanceof ConfirmStoreUnavailable&&error.message==='missing_table'?`The record of confirmed calls is not set up in this congregation's database yet (db/mcp-confirm.sql), so ${operation} cannot be confirmed. Nothing was sent. Ask whoever runs the database to apply it, or use the Companion deck or the console.`:`The record of confirmed calls could not be reached, so this confirmToken could not be marked used and ${operation} was not sent. Nothing was changed. Try again in a moment with the same token, or use the Companion deck or the console.`)}
+   if(!spent)return refuse(`This confirmToken has already been used, so ${operation} was not sent again. Nothing was changed. Read get_live_state; if it must happen again, call ${operation} without confirmToken for a fresh preview and ask the person again.`,{confirmation:'spent'});
+   confirmed={confirmed:true,previewRevision:checked.previewRevision,...(checked.previewRevision!==null&&checked.previewRevision!==before.revision?{changedSincePreview:`The output changed after the preview (revision ${checked.previewRevision} then, ${before.revision} when this ran). Tell the person.`}:{})};
+  }
 
   const commandId=typeof input.commandId==='string'?input.commandId:randomUUID();
   const sent={...body,commandId,...(typeof input.serviceId==='string'?{serviceRef:input.serviceId}:{}),...(input.ifRevision!==undefined?{ifRevision:input.ifRevision}:{})};
@@ -170,21 +225,22 @@ export function createLiveOperation(deps:LiveDeps):LiveOperation{
   const answered=record(answer.body);
   if(answer.status!==200){
    const error=typeof answered?.error==='string'?answered.error:'The live service did not accept the command.';
+   const spentNote=confirmed?' The confirmToken is used up; for another try, call again without it for a fresh preview and ask the person again.':'';
    const precondition=answer.status===409&&typeof answered?.precondition==='string'?answered.precondition:null;
-   return refuse(`${error}${/[.!?]$/.test(error)?'':'.'}${precondition?' Read get_live_state and decide again.':''} (${operation} was not applied.)`,{commandId,status:answer.status,...(precondition?{precondition}:{})});
+   return refuse(`${error}${/[.!?]$/.test(error)?'':'.'}${precondition?' Read get_live_state and decide again.':''} (${operation} was not applied.)${spentNote}`,{commandId,status:answer.status,...(precondition?{precondition}:{})});
   }
   // The cue log has no note field (relay/src/protocol.ts HISTORY_KEYS), so an override's reason is
   // kept here: in this result and one server log line, correlated by commandId.
   let overridden:Record<string,unknown>|undefined;
   if(override){
    overridden={reason,deckGuard:guard,recordedIn:'this result and the server log (the cue log has no note field; match it by commandId)'};
-   log(JSON.stringify({event:'mcp_live_override',workspace:identity.workspaceId,tool:operation,commandId,reason,guardActive:guard.active,lastCompanionPressAt:guard.lastCompanionPressAt}));
+   log(JSON.stringify({event:'mcp_live_override',workspace:identity.workspaceId,tool:operation,commandId,reason,guardActive:guard.active,lastCompanionPressAt:guard.lastCompanionPressAt,confirmed:true}));
   }
   const after=readState(answer.body);
   const revision=after?.revision??before.revision;
   const outcome=answer.outcome;
   const renderer=outcome==='superseded'?{acknowledged:false,status:'superseded',waitedMs:0,sentence:'A newer press from this connection had already been applied, so this one changed nothing.'}:await waitForRenderer(revision,after);
   const outcomeSentence=outcome==='replayed'?' This commandId had already been sent, so the first answer was replayed and nothing was pressed again.':'';
-  return {ok:true,tool:operation,target:'live',commandId,outcome,revision,did:did+outcomeSentence,...extraResult,renderer,live:after?liveSummary({...after,name:after.name??(after.cue===before.cue?before.name:null)}):null,...(overridden?{override:overridden}:{})};
+  return {ok:true,tool:operation,target:'live',commandId,outcome,revision,did:did+outcomeSentence,...extraResult,renderer,live:after?liveSummary({...after,name:after.name??(after.cue===before.cue?before.name:null)}):null,...(overridden?{override:overridden}:{}),...(confirmed?{confirmation:confirmed}:{})};
  };
 }

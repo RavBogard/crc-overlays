@@ -40,6 +40,7 @@ function instructions(identity:McpIdentity){return [
  'House defaults (get_authoring_defaults) fill in typography, row order, translation and arrangement on create_draft and on shared-library copies (customize_shared_batch copies many at once); pass applyDefaults:false to skip them. Congregations add their own readings as sources too: add_local_source once with book and page, then find them with search_sources.',
  'To show a long prayer in parts, use create_source_draft_set from its source; do not use split_draft_into_set for that.',
  `Only the live tools (get_live_state, show_graphic, take_out, animate_out, clear_now, next_panel, previous_panel, set_scan_card, set_resting_logo) touch the output, and only with live control granted. They take target:'live'. While a Companion deck has pressed a button recently they are refused: the person at the deck has the output; ask them, or pass override:true with a reason. Nothing else on this connection puts anything on screen.`,
+ 'Two steps for clear_now, and for any live call with override:true: the first call changes nothing and returns a preview (what is on screen now, what the call would do, and for an override when the deck last pressed) and a confirmToken. Show the person; call again with exactly the same arguments plus confirmToken only after they say yes. The token works once, for this connection and that call, for a few minutes. If they say no, do nothing.',
 ].join('\n')}
 // Every change names its congregation, so a call meant for the other connector is refused here
 // rather than landing in the wrong database; a read may name it too, and is checked when it does. The web needs no equivalent: a browser is on one host.
@@ -112,7 +113,7 @@ export function createAuthoringMcpHandler(authoringOperation:AuthoringOperation,
     const {workspace:named,...parsed}=schema.parse(input) as Record<string,unknown>;void named;ensureCoverage(parsed);
     if(operation!=='live')return result(name,await authoringOperation(name,parsed,actor(authInfo)),identity);
     // A live refusal is an ordinary answer ({ok:false, refused}) marked as an error, so the agent reads the sentence.
-    const value=await liveOperation(name,parsed,{actor:actor(authInfo),extra:authInfo?.extra,identity});
+    const value=await liveOperation(name,parsed,{actor:actor(authInfo),clientId:authInfo?.clientId??null,extra:authInfo?.extra,identity});
     const shaped=result(name,value,identity);
     return (value as {ok?:unknown}|null)?.ok===false?{...shaped,isError:true}:shaped;
    });

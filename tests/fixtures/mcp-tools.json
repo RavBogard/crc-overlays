@@ -247,7 +247,7 @@
  {
   "name": "animate_out",
   "title": "Animate the live graphic out",
-  "description": "Animate whatever graphic is on the live CRC output off, as the Animate out button does. The scan card and the resting-logo preference are untouched.",
+  "description": "Animate whatever graphic is on the live CRC output off, as the Animate out button does. The scan card and the resting-logo preference are untouched. Refused while a Companion deck pressed within the deck guard window unless override:true with a reason; an override takes two calls (the first previews and returns a confirmToken; call again with it only after the person says yes).",
   "inputSchema": {
    "type": "object",
    "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -277,7 +277,7 @@
      "maximum": 9007199254740991
     },
     "override": {
-     "description": "Act even though a CRC Companion deck pressed a button within the deck guard window. Needs a reason.",
+     "description": "Take the output from the person at the CRC Companion deck: act even though the deck pressed a button within the deck guard window. Needs a reason, and takes two calls: the first only previews and returns a confirmToken; show the person, and call again with the token only after they say yes.",
      "type": "boolean"
     },
     "reason": {
@@ -285,6 +285,13 @@
      "type": "string",
      "minLength": 1,
      "maxLength": 300
+    },
+    "confirmToken": {
+     "description": "Leave this out on the first call. clear_now, and any call with override:true, change nothing the first time: they return a preview of what would happen and a confirmToken. Show the person; only after they say yes, call again with exactly the same arguments plus this token. It works once, for this connection, this tool and these arguments, for 3 minutes.",
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 1024,
+     "pattern": "^[A-Za-z0-9._-]+$"
     },
     "workspace": {
      "type": "string",
@@ -2230,7 +2237,7 @@
  {
   "name": "clear_now",
   "title": "Clear the live output now",
-  "description": "Clear the live CRC output at once with no animation, as the CLEAR NOW button does. It also removes the scan card and turns the resting-logo preference off, which stays off until someone turns it on again. Pass immediate:true to confirm; animate_out is the gentle alternative.",
+  "description": "Clear the live CRC output at once with no animation, as the CLEAR NOW button does. It also removes the scan card and turns the resting-logo preference off, which stays off until someone turns it on again. Pass immediate:true; animate_out is the gentle alternative. Two steps: the first call changes nothing and returns a preview with a confirmToken; show the person, and call again with the same arguments and the token only after they say yes.",
   "inputSchema": {
    "type": "object",
    "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -2264,7 +2271,7 @@
      "maximum": 9007199254740991
     },
     "override": {
-     "description": "Act even though a CRC Companion deck pressed a button within the deck guard window. Needs a reason.",
+     "description": "Take the output from the person at the CRC Companion deck: act even though the deck pressed a button within the deck guard window. Needs a reason, and takes two calls: the first only previews and returns a confirmToken; show the person, and call again with the token only after they say yes.",
      "type": "boolean"
     },
     "reason": {
@@ -2272,6 +2279,13 @@
      "type": "string",
      "minLength": 1,
      "maxLength": 300
+    },
+    "confirmToken": {
+     "description": "Leave this out on the first call. clear_now, and any call with override:true, change nothing the first time: they return a preview of what would happen and a confirmToken. Show the person; only after they say yes, call again with exactly the same arguments plus this token. It works once, for this connection, this tool and these arguments, for 3 minutes.",
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 1024,
+     "pattern": "^[A-Za-z0-9._-]+$"
     },
     "workspace": {
      "type": "string",
@@ -6504,7 +6518,7 @@
  {
   "name": "next_panel",
   "title": "Show the next panel live",
-  "description": "Show the next panel of the multipart set on the live CRC output (from \"— 02 of 03\" to 03, wrapping from the last to 01), worked out on the server from the live graphic and the catalog, as the deck's Next panel button does. Refused, with nothing sent, when the live graphic is not part of a set.",
+  "description": "Show the next panel of the multipart set on the live CRC output (from \"— 02 of 03\" to 03, wrapping from the last to 01), worked out on the server from the live graphic and the catalog, as the deck's Next panel button does. Refused, with nothing sent, when the live graphic is not part of a set. Refused while a Companion deck pressed within the deck guard window unless override:true with a reason; an override takes two calls (the first previews and returns a confirmToken; call again with it only after the person says yes).",
   "inputSchema": {
    "type": "object",
    "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -6534,7 +6548,7 @@
      "maximum": 9007199254740991
     },
     "override": {
-     "description": "Act even though a CRC Companion deck pressed a button within the deck guard window. Needs a reason.",
+     "description": "Take the output from the person at the CRC Companion deck: act even though the deck pressed a button within the deck guard window. Needs a reason, and takes two calls: the first only previews and returns a confirmToken; show the person, and call again with the token only after they say yes.",
      "type": "boolean"
     },
     "reason": {
@@ -6542,6 +6556,13 @@
      "type": "string",
      "minLength": 1,
      "maxLength": 300
+    },
+    "confirmToken": {
+     "description": "Leave this out on the first call. clear_now, and any call with override:true, change nothing the first time: they return a preview of what would happen and a confirmToken. Show the person; only after they say yes, call again with exactly the same arguments plus this token. It works once, for this connection, this tool and these arguments, for 3 minutes.",
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 1024,
+     "pattern": "^[A-Za-z0-9._-]+$"
     },
     "workspace": {
      "type": "string",
@@ -8162,7 +8183,7 @@
  {
   "name": "previous_panel",
   "title": "Show the previous panel live",
-  "description": "Show the previous panel of the multipart set on the live CRC output (wrapping from 01 to the last), as the deck's Previous panel button does. Refused, with nothing sent, when the live graphic is not part of a set.",
+  "description": "Show the previous panel of the multipart set on the live CRC output (wrapping from 01 to the last), as the deck's Previous panel button does. Refused, with nothing sent, when the live graphic is not part of a set. Refused while a Companion deck pressed within the deck guard window unless override:true with a reason; an override takes two calls (the first previews and returns a confirmToken; call again with it only after the person says yes).",
   "inputSchema": {
    "type": "object",
    "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -8192,7 +8213,7 @@
      "maximum": 9007199254740991
     },
     "override": {
-     "description": "Act even though a CRC Companion deck pressed a button within the deck guard window. Needs a reason.",
+     "description": "Take the output from the person at the CRC Companion deck: act even though the deck pressed a button within the deck guard window. Needs a reason, and takes two calls: the first only previews and returns a confirmToken; show the person, and call again with the token only after they say yes.",
      "type": "boolean"
     },
     "reason": {
@@ -8200,6 +8221,13 @@
      "type": "string",
      "minLength": 1,
      "maxLength": 300
+    },
+    "confirmToken": {
+     "description": "Leave this out on the first call. clear_now, and any call with override:true, change nothing the first time: they return a preview of what would happen and a confirmToken. Show the person; only after they say yes, call again with exactly the same arguments plus this token. It works once, for this connection, this tool and these arguments, for 3 minutes.",
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 1024,
+     "pattern": "^[A-Za-z0-9._-]+$"
     },
     "workspace": {
      "type": "string",
@@ -9626,7 +9654,7 @@
  {
   "name": "set_resting_logo",
   "title": "Set the resting logo",
-  "description": "Turn the resting-logo preference on or off for the live CRC output. This is a preference only: the output hides the mark under any graphic or the scan card, and nothing reports whether it is actually on screen.",
+  "description": "Turn the resting-logo preference on or off for the live CRC output. This is a preference only: the output hides the mark under any graphic or the scan card, and nothing reports whether it is actually on screen. Refused while a Companion deck pressed within the deck guard window unless override:true with a reason; an override takes two calls (the first previews and returns a confirmToken; call again with it only after the person says yes).",
   "inputSchema": {
    "type": "object",
    "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -9659,7 +9687,7 @@
      "maximum": 9007199254740991
     },
     "override": {
-     "description": "Act even though a CRC Companion deck pressed a button within the deck guard window. Needs a reason.",
+     "description": "Take the output from the person at the CRC Companion deck: act even though the deck pressed a button within the deck guard window. Needs a reason, and takes two calls: the first only previews and returns a confirmToken; show the person, and call again with the token only after they say yes.",
      "type": "boolean"
     },
     "reason": {
@@ -9667,6 +9695,13 @@
      "type": "string",
      "minLength": 1,
      "maxLength": 300
+    },
+    "confirmToken": {
+     "description": "Leave this out on the first call. clear_now, and any call with override:true, change nothing the first time: they return a preview of what would happen and a confirmToken. Show the person; only after they say yes, call again with exactly the same arguments plus this token. It works once, for this connection, this tool and these arguments, for 3 minutes.",
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 1024,
+     "pattern": "^[A-Za-z0-9._-]+$"
     },
     "workspace": {
      "type": "string",
@@ -9691,7 +9726,7 @@
  {
   "name": "set_scan_card",
   "title": "Set the scan card",
-  "description": "Turn the scan card on or off on the live CRC output, optionally with a page label (12 characters or fewer; null clears it). Turning it on without a page keeps the page it has.",
+  "description": "Turn the scan card on or off on the live CRC output, optionally with a page label (12 characters or fewer; null clears it). Turning it on without a page keeps the page it has. Refused while a Companion deck pressed within the deck guard window unless override:true with a reason; an override takes two calls (the first previews and returns a confirmToken; call again with it only after the person says yes).",
   "inputSchema": {
    "type": "object",
    "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -9735,7 +9770,7 @@
      "maximum": 9007199254740991
     },
     "override": {
-     "description": "Act even though a CRC Companion deck pressed a button within the deck guard window. Needs a reason.",
+     "description": "Take the output from the person at the CRC Companion deck: act even though the deck pressed a button within the deck guard window. Needs a reason, and takes two calls: the first only previews and returns a confirmToken; show the person, and call again with the token only after they say yes.",
      "type": "boolean"
     },
     "reason": {
@@ -9743,6 +9778,13 @@
      "type": "string",
      "minLength": 1,
      "maxLength": 300
+    },
+    "confirmToken": {
+     "description": "Leave this out on the first call. clear_now, and any call with override:true, change nothing the first time: they return a preview of what would happen and a confirmToken. Show the person; only after they say yes, call again with exactly the same arguments plus this token. It works once, for this connection, this tool and these arguments, for 3 minutes.",
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 1024,
+     "pattern": "^[A-Za-z0-9._-]+$"
     },
     "workspace": {
      "type": "string",
@@ -9807,7 +9849,7 @@
  {
   "name": "show_graphic",
   "title": "Show a graphic live",
-  "description": "Put one published graphic on the live CRC output with its In animation, as a Show cue button does. Refused while a Companion deck pressed within the deck guard window unless override:true with a reason. Waits up to 3 seconds for a graphics browser to confirm and says whether one did.",
+  "description": "Put one published graphic on the live CRC output with its In animation, as a Show cue button does. Refused while a Companion deck pressed within the deck guard window unless override:true with a reason; an override takes two calls (the first previews and returns a confirmToken; call again with it only after the person says yes). Waits up to 3 seconds for a graphics browser to confirm and says whether one did.",
   "inputSchema": {
    "type": "object",
    "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -9843,7 +9885,7 @@
      "maximum": 9007199254740991
     },
     "override": {
-     "description": "Act even though a CRC Companion deck pressed a button within the deck guard window. Needs a reason.",
+     "description": "Take the output from the person at the CRC Companion deck: act even though the deck pressed a button within the deck guard window. Needs a reason, and takes two calls: the first only previews and returns a confirmToken; show the person, and call again with the token only after they say yes.",
      "type": "boolean"
     },
     "reason": {
@@ -9851,6 +9893,13 @@
      "type": "string",
      "minLength": 1,
      "maxLength": 300
+    },
+    "confirmToken": {
+     "description": "Leave this out on the first call. clear_now, and any call with override:true, change nothing the first time: they return a preview of what would happen and a confirmToken. Show the person; only after they say yes, call again with exactly the same arguments plus this token. It works once, for this connection, this tool and these arguments, for 3 minutes.",
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 1024,
+     "pattern": "^[A-Za-z0-9._-]+$"
     },
     "workspace": {
      "type": "string",
@@ -10243,7 +10292,7 @@
  {
   "name": "take_out",
   "title": "Take a graphic off live",
-  "description": "Animate one graphic off the live CRC output, only if it is the graphic on screen now; anything else is left alone and nothing is sent. The scan card and the resting logo are untouched.",
+  "description": "Animate one graphic off the live CRC output, only if it is the graphic on screen now; anything else is left alone and nothing is sent. The scan card and the resting logo are untouched. Refused while a Companion deck pressed within the deck guard window unless override:true with a reason; an override takes two calls (the first previews and returns a confirmToken; call again with it only after the person says yes).",
   "inputSchema": {
    "type": "object",
    "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -10279,7 +10328,7 @@
      "maximum": 9007199254740991
     },
     "override": {
-     "description": "Act even though a CRC Companion deck pressed a button within the deck guard window. Needs a reason.",
+     "description": "Take the output from the person at the CRC Companion deck: act even though the deck pressed a button within the deck guard window. Needs a reason, and takes two calls: the first only previews and returns a confirmToken; show the person, and call again with the token only after they say yes.",
      "type": "boolean"
     },
     "reason": {
@@ -10287,6 +10336,13 @@
      "type": "string",
      "minLength": 1,
      "maxLength": 300
+    },
+    "confirmToken": {
+     "description": "Leave this out on the first call. clear_now, and any call with override:true, change nothing the first time: they return a preview of what would happen and a confirmToken. Show the person; only after they say yes, call again with exactly the same arguments plus this token. It works once, for this connection, this tool and these arguments, for 3 minutes.",
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 1024,
+     "pattern": "^[A-Za-z0-9._-]+$"
     },
     "workspace": {
      "type": "string",

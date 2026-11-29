@@ -1,0 +1,129 @@
+import {createCipheriv,createDecipheriv,createHash,createHmac,randomBytes} from 'node:crypto';
+
+/**
+ * The two-step yes for live calls that reach other people or cannot be undone (clear_now, and any
+ * live call with override:true). The first call changes nothing and returns a preview with a
+ * confirmToken; the second call, with the same arguments plus the token, runs.
+ *
+ * The token is sealed (AES-256-GCM) under a key derived, with its own purpose label and the
+ * workspace id, from the deployment's relay secret (or control key), as lib/setup-output.ts and
+ * lib/companion-deck/export.ts derive theirs, so no existing secret is used as-is and no new
+ * environment variable is needed. Inside: a random id, the workspace, the tool, a hash of the
+ * caller (actor, OAuth client, live controller), a hash of the canonical arguments, the revision
+ * the preview read, and the expiry. Nothing in it is a credential; it is sealed so it cannot be
+ * forged or edited, and so it says nothing to whoever holds it.
+ *
+ * Single use is recorded in Postgres (db/mcp-confirm.sql): the second call inserts the token's
+ * hashed id, and only the call whose insert lands executes, so two concurrent calls with one token
+ * press once. With no key or no table, every call that needs a yes is refused with nothing sent.
+ */
+
+/**
+ * Three minutes. Long enough to read a preview to the person, hear "yes" and call again; short
+ * enough that the picture the person agreed to (what is on screen, who last pressed the deck) is
+ * still close to true during a service, where the output can change every few seconds. The second
+ * call re-reads the live state and re-runs every check anyway, and reports a change since the preview.
+ */
+export const CONFIRM_TTL_MS=3*60_000;
+const PURPOSE='crc-overlays mcp-live-confirm v1';
+const VERSION='lc1';
+
+type KeyEnvironment={RELAY_SECRET?:string;CONTROL_KEY?:string;[key:string]:string|undefined};
+/** The sealing key for one workspace, or null when the deployment has no secret to derive it from. */
+export function confirmKey(workspaceId:string,env:KeyEnvironment=process.env):Buffer|null{
+ const base=env.RELAY_SECRET||env.CONTROL_KEY;
+ if(!base)return null;
+ return createHmac('sha256',base).update(`${PURPOSE}\0${workspaceId.trim().toLowerCase()}`).digest();
+}
+
+/** JSON with object keys sorted and undefined members dropped, so the same arguments hash the same. */
+export function canonicalJson(value:unknown):string{
+ if(Array.isArray(value))return `[${value.map(item=>item===undefined?'null':canonicalJson(item)).join(',')}]`;
+ if(value&&typeof value==='object')return `{${Object.keys(value).sort().filter(key=>(value as Record<string,unknown>)[key]!==undefined).map(key=>`${JSON.stringify(key)}:${canonicalJson((value as Record<string,unknown>)[key])}`).join(',')}}`;
+ return JSON.stringify(value)??'null';
+}
+const sha256=(text:string)=>createHash('sha256').update(text).digest('base64url');
+/** Every argument except the token itself (and the workspace, which the binding carries on its own). */
+export function argumentsHash(input:Record<string,unknown>){const rest={...input};delete rest.confirmToken;delete rest.workspace;return sha256(`args\0${canonicalJson(rest)}`)}
+export function callerHash(caller:{actor:string;clientId:string|null;liveController:string|null}){return sha256(`caller\0${JSON.stringify([caller.actor,caller.clientId,caller.liveController])}`)}
+
+export type ConfirmBinding={workspaceId:string;tool:string;caller:string;args:string};
+type Sealed={v:1;j:string;w:string;t:string;c:string;a:string;r:number|null;i:number;e:number};
+
+export function issueConfirmToken(binding:ConfirmBinding,key:Buffer,now:number,previewRevision:number|null){
+ const expiresAt=now+CONFIRM_TTL_MS;
+ const body:Sealed={v:1,j:randomBytes(16).toString('base64url'),w:binding.workspaceId,t:binding.tool,c:binding.caller,a:binding.args,r:previewRevision,i:now,e:expiresAt};
+ const iv=randomBytes(12),cipher=createCipheriv('aes-256-gcm',key,iv);cipher.setAAD(Buffer.from(PURPOSE));
+ const sealed=Buffer.concat([cipher.update(JSON.stringify(body),'utf8'),cipher.final()]);
+ return {token:[VERSION,iv.toString('base64url'),cipher.getAuthTag().toString('base64url'),sealed.toString('base64url')].join('.'),expiresAt};
+}
+
+export type ConfirmRefusal='unreadable'|'workspace'|'tool'|'caller'|'arguments'|'expired';
+export type ConfirmCheck={ok:true;id:string;expiresAt:number;issuedAt:number;previewRevision:number|null}|{ok:false;reason:ConfirmRefusal};
+function open(token:string,key:Buffer):Sealed|null{
+ const parts=token.split('.');
+ if(parts.length!==4||parts[0]!==VERSION)return null;
+ const [,iv,tag,body]=parts;
+ try{
+  const decipher=createDecipheriv('aes-256-gcm',key,Buffer.from(iv,'base64url'));decipher.setAAD(Buffer.from(PURPOSE));
+  const ivBytes=Buffer.from(iv,'base64url'),tagBytes=Buffer.from(tag,'base64url');
+  if(ivBytes.length!==12||tagBytes.length!==16)return null;
+  decipher.setAuthTag(tagBytes);
+  const value=JSON.parse(Buffer.concat([decipher.update(Buffer.from(body,'base64url')),decipher.final()]).toString('utf8')) as Partial<Sealed>;
+  if(value.v!==1||typeof value.j!=='string'||typeof value.w!=='string'||typeof value.t!=='string'||typeof value.c!=='string'||typeof value.a!=='string'||!Number.isSafeInteger(value.e)||!Number.isSafeInteger(value.i)||(value.r!==null&&!Number.isSafeInteger(value.r)))return null;
+  return value as Sealed;
+ }catch{return null}
+}
+/** Checks a token against this call. Order matters only for which sentence the caller reads. */
+export function checkConfirmToken(token:string,key:Buffer,binding:ConfirmBinding,now:number):ConfirmCheck{
+ const sealed=open(token,key);
+ if(!sealed)return {ok:false,reason:'unreadable'};
+ if(sealed.w!==binding.workspaceId)return {ok:false,reason:'workspace'};
+ if(sealed.t!==binding.tool)return {ok:false,reason:'tool'};
+ if(sealed.c!==binding.caller)return {ok:false,reason:'caller'};
+ if(sealed.a!==binding.args)return {ok:false,reason:'arguments'};
+ if(now>=sealed.e)return {ok:false,reason:'expired'};
+ return {ok:true,id:sealed.j,expiresAt:sealed.e,issuedAt:sealed.i,previewRevision:sealed.r};
+}
+
+/** What one spend records. `id` is the token's random id, hashed before it is stored. */
+export type ConfirmSpend={id:string;workspaceId:string;tool:string;expiresAt:number};
+export interface ConfirmStore{
+ /** true for the one call that spends the token; false when it was already spent. Throws when it cannot tell. */
+ spend(entry:ConfirmSpend,now:number):Promise<boolean>;
+}
+export const spentKey=(id:string)=>sha256(`spent\0${id}`);
+// A spent row only has to outlive its token. An hour past expiry leaves room for clocks that
+// disagree between serverless instances; the expiry check runs before the store is consulted.
+const KEEP_AFTER_EXPIRY_MS=60*60_000;
+
+export class MemoryConfirmStore implements ConfirmStore{
+ readonly spent=new Map<string,number>();
+ async spend(entry:ConfirmSpend,now:number){
+  for(const [key,expires] of this.spent)if(expires<now-KEEP_AFTER_EXPIRY_MS)this.spent.delete(key);
+  const key=spentKey(entry.id);
+  if(this.spent.has(key))return false;
+  this.spent.set(key,entry.expiresAt);return true;
+ }
+}
+
+type Queryable={query:(sql:string,params:unknown[])=>Promise<{rowCount:number|null}>};
+export class ConfirmStoreUnavailable extends Error{}
+export class PgConfirmStore implements ConfirmStore{
+ constructor(private readonly database:Queryable){}
+ async spend(entry:ConfirmSpend,now:number){
+  try{
+   // One statement decides: the primary key admits one insert per token, whichever call gets there first.
+   const inserted=await this.database.query('INSERT INTO mcp_confirm_spent(token_hash,workspace_id,tool,spent_at,expires) VALUES($1,$2,$3,$4,$5) ON CONFLICT (token_hash) DO NOTHING',[spentKey(entry.id),entry.workspaceId,entry.tool,now,entry.expiresAt]);
+   if(inserted.rowCount===1){
+    // Housekeeping only; a failure here never undoes the spend.
+    try{await this.database.query('DELETE FROM mcp_confirm_spent WHERE expires<$1',[now-KEEP_AFTER_EXPIRY_MS])}catch{/* the next spend tries again */}
+    return true;
+   }
+   return false;
+  }catch(error){
+   const code=(error as {code?:unknown})?.code;
+   throw new ConfirmStoreUnavailable(code==='42P01'?'missing_table':'unavailable');
+  }
+ }
+}

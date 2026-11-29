@@ -9,6 +9,7 @@ import {panelNeighbour,parsePanelName as webParse} from '../lib/panel-navigation
 import {catalog,snapshot} from '../lib/server.ts';
 import {deckGuardMinutes} from '../lib/workspace.ts';
 import {startRehearsalRelay,type RehearsalRelay} from '../scripts/rehearsal-relay.ts';
+import {MemoryConfirmStore} from '../lib/live-confirm.ts';
 
 // V3: the MCP live tools. Unit cases run against a stubbed command core and state; the last cases
 // run the real core (runMcpCommand, snapshot, catalog) against the in-process rehearsal relay.
@@ -28,6 +29,16 @@ async function tool(handler:ReturnType<typeof createAuthoringMcpHandler>,name:st
  return {isError:body.result.isError===true,text,value};
 }
 
+// clear_now and overrides take two calls (tests/mcp-live-confirm.test.ts has the whole of it): the
+// first previews and changes nothing, the second carries its confirmToken.
+const CONFIRM_KEY=Buffer.alloc(32,7);
+const confirmDeps=()=>({key:()=>CONFIRM_KEY,store:new MemoryConfirmStore()});
+async function confirmed(handler:ReturnType<typeof createAuthoringMcpHandler>,name:string,args:Record<string,unknown>={},info:AuthInfo=LIVE):Promise<Answer>{
+ const preview=await tool(handler,name,args,info);
+ assert.equal(preview.isError,false,preview.text);assert.equal(preview.value.executed,false,preview.text);assert.equal(typeof preview.value.confirmToken,'string');
+ return tool(handler,name,{...args,confirmToken:preview.value.confirmToken},info);
+}
+
 const CUES=[{id:'barechu',name:'Barechu'},{id:'shema-1',name:'Shema — 01 of 03'},{id:'shema-2',name:'Shema — 02 of 03'},{id:'shema-3',name:'Shema — 03 of 03'},{id:'old-alias',name:'Old',hidden:true,aliasOf:'barechu'}];
 type Fake={sent:Omit<LiveCommandBody,'clientId'|'sequence'>[];state:Record<string,Loose>;logs:string[];deps:LiveDeps};
 function fake(overrides:Partial<LiveDeps>={},initial:Record<string,Loose>={}):Fake{
@@ -43,6 +54,7 @@ function fake(overrides:Partial<LiveDeps>={},initial:Record<string,Loose>={}):Fa
   // A graphics browser that settles on whatever is requested at the first poll.
   sleep:async ms=>{clock+=ms;state.renderers=[{id:'output',revision:state.revision,cue:state.cue,phase:'settled',seen:clock}]},
   log:line=>logs.push(line),
+  confirm:confirmDeps(),
   ...overrides,
  };
  return {sent,state,logs,deps};
@@ -85,11 +97,11 @@ test('the deck guard refuses during a service, allows with override and a reason
  assert.deepEqual(sent,[],'nothing refused reached the command core');
  const state0=await tool(handler,'get_live_state');
  assert.equal(state0.value.deckGuard.active,true);assert.equal(state0.value.deckGuard.windowMinutes,5);assert.ok(state0.value.lastPress.companion);
- const allowed=await tool(handler,'show_graphic',{cueId:'barechu',override:true,reason:'Michael asked me to put Barechu up',commandId:'agent-override-0001'});
+ const allowed=await confirmed(handler,'show_graphic',{cueId:'barechu',override:true,reason:'Michael asked me to put Barechu up',commandId:'agent-override-0001'});
  assert.equal(allowed.isError,false,allowed.text);
  assert.equal(allowed.value.override.reason,'Michael asked me to put Barechu up');
  assert.match(allowed.value.override.recordedIn,/server log.*cue log has no note field/);
- assert.equal(logs.length,1);assert.deepEqual(JSON.parse(logs[0]),{event:'mcp_live_override',workspace:'crc',tool:'show_graphic',commandId:'agent-override-0001',reason:'Michael asked me to put Barechu up',guardActive:true,lastCompanionPressAt:new Date(state.lastPress.companion).toISOString()});
+ assert.equal(logs.length,1);assert.deepEqual(JSON.parse(logs[0]),{event:'mcp_live_override',workspace:'crc',tool:'show_graphic',commandId:'agent-override-0001',reason:'Michael asked me to put Barechu up',guardActive:true,lastCompanionPressAt:new Date(state.lastPress.companion).toISOString(),confirmed:true});
  // Past the window the guard lifts by itself.
  state.lastPress.companion=state.serverTime-5*60_000;
  assert.equal((await tool(handler,'animate_out')).isError,false);
@@ -140,7 +152,7 @@ test('clear_now needs immediate:true and says it also clears the scan card and t
  assert.equal(unconfirmed.isError,true);assert.match(unconfirmed.text,/immediate/);
  assert.equal((await tool(handler,'clear_now',{immediate:false})).isError,true);
  assert.equal(sent.length,0);
- const cleared=await tool(handler,'clear_now',{immediate:true});
+ const cleared=await confirmed(handler,'clear_now',{immediate:true});
  assert.equal(sent[0].action,'cut');
  assert.equal(cleared.value.did,'Cleared the output at once, with no animation. This also removed the scan card and turned the resting-logo preference off; the logo stays off until someone turns it on again.');
  assert.deepEqual(cleared.value.alsoCleared,{scanCard:true,restingLogoPreference:'off'});
@@ -208,7 +220,7 @@ test('through the rehearsal relay: cue log rows show mcp and the commandId, and 
   assert.equal((await relayFetch('/initialize',{state:{revision:0,cue:null,mode:'animate',updated:1,cuePayload:null},catalogVersion:'rehearsal-v1',cues:CUES.filter(cue=>!cue.hidden)})).status,201);
   const output=randomUUID();
   // A graphics browser: it acknowledges whatever the relay holds each time the tool polls.
-  const deps:LiveDeps={command:runMcpCommand,state:snapshot,catalog,guardMinutes:()=>deckGuardMinutes({}),pollMs:1,sleep:async()=>{const state=await (await relayFetch('/state')).json() as {revision:number;cue:string|null};await relayFetch('/ack',{id:output,revision:state.revision,cue:state.cue,phase:'settled'})}};
+  const deps:LiveDeps={command:runMcpCommand,state:snapshot,catalog,guardMinutes:()=>deckGuardMinutes({}),confirm:confirmDeps(),pollMs:1,sleep:async()=>{const state=await (await relayFetch('/state')).json() as {revision:number;cue:string|null};await relayFetch('/ack',{id:output,revision:state.revision,cue:state.cue,phase:'settled'})}};
   const handler=handlerFor(deps);
   const shown=await tool(handler,'show_graphic',{cueId:'shema-1',commandId:'agent-e2e-000001'});
   assert.equal(shown.isError,false,shown.text);
@@ -228,7 +240,7 @@ test('through the rehearsal relay: cue log rows show mcp and the commandId, and 
   assert.equal(state.value.deckGuard.active,true);assert.ok(state.value.lastPress.companion);assert.ok(state.value.lastPress.agent);
   const refused=await tool(handler,'animate_out');
   assert.equal(refused.isError,true);assert.match(refused.value.refused,/Companion deck pressed a button \d+ seconds? ago/);
-  const overridden=await tool(handler,'animate_out',{override:true,reason:'Rehearsal: testing the override',commandId:'agent-e2e-000003'});
+  const overridden=await confirmed(handler,'animate_out',{override:true,reason:'Rehearsal: testing the override',commandId:'agent-e2e-000003'});
   assert.equal(overridden.isError,false,overridden.text);
   const last=((await (await relayFetch('/history')).json()) as {rows:{action:string;source:string;commandId:string|null}[]}).rows.at(-1);
   assert.deepEqual(last,{...last,action:'clear',source:'mcp',commandId:'agent-e2e-000003'});
