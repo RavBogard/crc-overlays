@@ -94,11 +94,15 @@ function ensureCoverage(input:Record<string,unknown>){const patch=input.patch as
  */
 export const TOOLS_LIST_CACHE_HINT={ttlMs:5*60_000,cacheScope:'private'} as const;
 const NO_LIVE_OPERATION:LiveOperation=async()=>({ok:false,refused:'Live control is not available on this server. Nothing was sent.'});
+// listChanged is false, never the SDK's default true: nothing here ever calls the handler's notify, each
+// request builds a fresh server on a serverless function, and a subscriptions/listen stream would be
+// held to the 60 s limit and reopened forever. With nothing to honour, a listen is acknowledged and
+// closed at once.
 /** `extraAreas` exists for tests: a fixture area proves the gate before a real live tool is registered. */
 export function createAuthoringMcpHandler(authoringOperation:AuthoringOperation,identify:()=>McpIdentity=workspaceIdentity,extraAreas:ScopedArea[]=[],liveOperation:LiveOperation=NO_LIVE_OPERATION){
  return createMcpHandler(({authInfo})=>{
   const identity=identify(),granted=new Set(authInfo?.scopes??[]);
-  const server=new McpServer({name:`${identity.shortName} Overlay Authoring`,version:'1.0.0'},{instructions:instructions(identity),cacheHints:{'tools/list':TOOLS_LIST_CACHE_HINT}});
+  const server=new McpServer({name:`${identity.shortName} Overlay Authoring`,version:'1.0.0'},{instructions:instructions(identity),capabilities:{tools:{listChanged:false}},cacheHints:{'tools/list':TOOLS_LIST_CACHE_HINT}});
   const registerFor=({scope,operation}:ScopedArea):RegisterTool=>(name:string,description:string,inputSchema:z.ZodObject,annotations)=>{
    const writes=annotations.readOnlyHint===false,schema=inputSchema.extend({workspace:writes?workspaceField(identity):workspaceField(identity).optional()});
    const {title,...hints}=annotations;

@@ -33,8 +33,23 @@ test('a 2026-07-28 client discovers the server without a handshake',async()=>{
  assert.equal(result.resultType,'complete');
  assert.ok((result.supportedVersions as string[]).includes(MODERN));
  assert.ok((result.capabilities as {tools?:unknown}).tools);
+ // No tool-list change notices are ever sent, so none are offered.
+ assert.equal((result.capabilities as {tools:{listChanged?:unknown}}).tools.listChanged,false);
  assert.match(String(result.instructions),/workspace 'crc'/);
  assert.equal((result._meta as Record<string,{name:string}>)['io.modelcontextprotocol/serverInfo'].name,'CRC Overlay Authoring');
+});
+
+test('a 2026-07-28 subscriptions/listen is acknowledged with nothing honoured and closed at once',async()=>{
+ const {handler}=calls();const [rpc,headers]=modern(8,'subscriptions/listen',{notifications:{toolsListChanged:true,promptsListChanged:true,resourcesListChanged:true}});
+ const response=await handler.fetch(new Request('https://crc.example/api/mcp',{method:'POST',headers:{'content-type':'application/json',accept:'application/json, text/event-stream',...headers},body:JSON.stringify(rpc)}),{authInfo});
+ assert.equal(response.status,200);
+ // text() resolves only when the stream ends: a held stream would hang here until the test times out.
+ const text=await Promise.race([response.text(),new Promise<never>((_,reject)=>setTimeout(()=>reject(Error('the listen stream was held open')),2000))]);
+ const messages=text.split(/\r?\n/).filter(line=>line.startsWith('data: ')).map(line=>JSON.parse(line.slice(6)) as {method?:string;params?:{notifications?:unknown};id?:number;result?:{resultType?:string}});
+ assert.equal(messages[0].method,'notifications/subscriptions/acknowledged');
+ assert.deepEqual(messages[0].params?.notifications,{});
+ assert.equal(messages.at(-1)?.id,8);
+ assert.equal(messages.at(-1)?.result?.resultType,'complete');
 });
 
 test('a 2026-07-28 tools/list carries a private cache hint',async()=>{
