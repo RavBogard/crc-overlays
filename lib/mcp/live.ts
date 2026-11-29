@@ -2,7 +2,7 @@ import {randomUUID} from 'node:crypto';
 import {z} from 'zod/v4';
 import {COMMAND_ID_PATTERN,SERVICE_REF_PATTERN,readCommandAnswer,type LastPress,type LiveCommandAnswer,type LiveCommandBody} from '../live-command';
 import {panelNeighbour,type PanelCue} from '../panel-navigation';
-import {CONFIRM_TTL_MS,ConfirmStoreUnavailable,argumentsHash,callerHash,checkConfirmToken,issueConfirmToken,type ConfirmRefusal,type ConfirmStore} from '../live-confirm';
+import {CONFIRM_TTL_MS,ConfirmStoreUnavailable,argumentsHash,callerHash,checkConfirmToken,issueConfirmToken,type ConfirmRefusal,type ConfirmStore,type SpendOutcome} from '../live-confirm';
 import type {McpIdentity,RegisterTool} from './shared';
 
 // Live control of the output (Track V, V3). Every tool here needs crc.live (lib/mcp.ts) and is
@@ -52,7 +52,7 @@ export type LiveDeps={
  pollMs?:number;
  log?:(line:string)=>void;
  /**
-  * The two-step yes (lib/live-confirm.ts): the sealing key for a workspace (null when the deployment
+  * The two-step (lib/live-confirm.ts): the sealing key for a workspace (null when the deployment
   * has no secret to derive it from) and the Postgres record of spent tokens. Left out, every call that
   * needs a yes is refused with nothing sent.
   */
@@ -106,6 +106,7 @@ const CONFIRM_REFUSALS:Record<ConfirmRefusal,string>={
  caller:'This confirmToken was issued to a different connection or person, so it cannot be used by this one.',
  arguments:'The arguments are not the ones the preview was made for, so the person has not agreed to this call.',
  expired:`This confirmToken has expired (a token lasts ${CONFIRM_TTL_MS/60_000} minutes, because the output moves on quickly during a service).`,
+ future:'This confirmToken says it was issued in the future, which this server never does, so it cannot be used.',
 };
 
 export function createLiveOperation(deps:LiveDeps):LiveOperation{
@@ -187,7 +188,7 @@ export function createLiveOperation(deps:LiveDeps):LiveOperation{
    extraResult={restingLogoPreference:on?'on':'off',visibility:'not reported'};
   }else return refuse(`${operation} is not a live tool. Nothing was sent.`);
 
-  // The two-step yes: clear_now always, and any call that takes the output from the deck. Every check
+  // The two-step: clear_now always, and any call that takes the output from the deck. Every check
   // above has run, so a preview is refused exactly where the real call would be.
   const needsYes=operation==='clear_now'||override;
   const token=typeof input.confirmToken==='string'?input.confirmToken:null;
@@ -199,11 +200,16 @@ export function createLiveOperation(deps:LiveDeps):LiveOperation{
    let key:Buffer|null=null;try{key=deps.confirm?.key(identity.workspaceId)??null}catch{key=null}
    if(!key||!deps.confirm)return refuse(`${operation} needs a confirmed yes, and this server cannot seal one (no relay secret or control key is configured). Nothing was sent. Ask an administrator, or use the Companion deck or the console.`);
    const binding={workspaceId:identity.workspaceId,tool:operation,caller:callerHash({actor:context.actor,clientId:context.clientId??null,liveController:controller}),args:argumentsHash(input)};
-   const why=operation==='clear_now'?'clear_now cuts the output at once and also removes the scan card and turns the resting logo off, which the person running the service sees immediately.':'override:true takes the output from the person at the Companion deck.';
+   const why=operation==='clear_now'&&!override?'clear_now cuts the output at once and also removes the scan card and turns the resting logo off, which the person running the service sees immediately.'
+    :guard.active===true?`override:true takes the output from the person at the ${identity.shortName} Companion deck, who pressed ${ago(guard.sinceMs??0)} ago.${operation==='clear_now'?' clear_now also cuts at once and removes the scan card and the resting logo.':''}`
+    :guard.active===null?`override:true was passed and the live service does not report deck presses, so nobody can tell whether someone at a ${identity.shortName} Companion deck is running the output.${operation==='clear_now'?' clear_now also cuts at once and removes the scan card and the resting logo.':''}`
+    :`override:true was passed, but no ${identity.shortName} Companion deck press is on record in the last ${minutes} minutes, so nobody at the deck appears to be running the output. It still takes two calls because override was passed.${operation==='clear_now'?' clear_now also cuts at once and removes the scan card and the resting logo.':''}`;
+   const deckPressAt=before.lastPress?.companion??null;
    if(token===null){
-    const issued=issueConfirmToken(binding,key,now(),before.revision),expiresAt=new Date(issued.expiresAt).toISOString(),press=before.lastPress;
-    return {ok:true,executed:false,status:'awaiting_confirmation',tool:operation,target:'live',
-     nothingHappened:`Nothing has happened yet: ${operation} was not sent and ${where} is unchanged.`,
+    const issued=issueConfirmToken(binding,key,now(),before.revision,deckPressAt),expiresAt=new Date(issued.expiresAt).toISOString(),press=before.lastPress;
+    // No `ok`: this is not the action. The sentence leads, so a client that reads the first line reads it.
+    return {nothingHappened:`Nothing has happened yet: ${operation} was not sent and ${where} is unchanged.`,
+     executed:false,status:'awaiting_confirmation',tool:operation,target:'live',
      why,wouldDo:would,
      onScreenNow:{sentence:onScreen(before),revision:before.revision,...liveSummary(before)},
      ...(override?{override:{reason},deck:{...guard,lastPress:press?{companion:iso(press.companion),console:iso(press.control),agent:iso(press.mcp)}:null,controllersConnected:before.controllers,sentence:guard.active===null?'The live service does not report deck presses, so nobody can tell whether someone at a Companion deck is running the output.':guard.lastCompanionPressAt?`A ${identity.shortName} Companion deck last pressed ${ago(guard.sinceMs??0)} ago${guard.active?`, inside the ${minutes}-minute deck guard: the person at the deck has the output`:''}.`:`No ${identity.shortName} Companion deck press is on record.`}}:{}),
@@ -212,11 +218,15 @@ export function createLiveOperation(deps:LiveDeps):LiveOperation{
    }
    const checked=checkConfirmToken(token,key,binding,now());
    if(!checked.ok)return refuse(`${CONFIRM_REFUSALS[checked.reason]} Nothing was sent. Call ${operation} again without confirmToken to get a fresh preview, show it to the person, and use the new token only after they say yes.`,{confirmation:checked.reason});
-   let spent:boolean;
-   try{spent=await deps.confirm.store.spend({id:checked.id,workspaceId:identity.workspaceId,tool:operation,expiresAt:checked.expiresAt},now())}
-   catch(error){return refuse(error instanceof ConfirmStoreUnavailable&&error.message==='missing_table'?`The record of confirmed calls is not set up in this congregation's database yet (db/mcp-confirm.sql), so ${operation} cannot be confirmed. Nothing was sent. Ask whoever runs the database to apply it, or use the Companion deck or the console.`:`The record of confirmed calls could not be reached, so this confirmToken could not be marked used and ${operation} was not sent. Nothing was changed. Try again in a moment with the same token, or use the Companion deck or the console.`)}
-   if(!spent)return refuse(`This confirmToken has already been used, so ${operation} was not sent again. Nothing was changed. Read get_live_state; if it must happen again, call ${operation} without confirmToken for a fresh preview and ask the person again.`,{confirmation:'spent'});
-   confirmed={confirmed:true,previewRevision:checked.previewRevision,...(checked.previewRevision!==null&&checked.previewRevision!==before.revision?{changedSincePreview:`The output changed after the preview (revision ${checked.previewRevision} then, ${before.revision} when this ran). Tell the person.`}:{})};
+   // An override's yes was given for the deck as the preview saw it. A Companion press since then
+   // means the person at the deck is working the output now: the yes no longer stands.
+   if(override&&deckPressAt!==null&&(checked.deckPressAt===null||deckPressAt>checked.deckPressAt))return refuse(`The person at the ${identity.shortName} Companion deck has pressed a button since the preview (${ago(Math.max(0,(before.serverTime??now())-deckPressAt))} ago), so the yes given for that preview no longer stands. Nothing was sent. Call ${operation} again without confirmToken for a fresh preview, show it to the person, and use the new token only after they say yes.`,{confirmation:'deck_pressed',deckGuard:guard});
+   const commandIdGiven=typeof input.commandId==='string'?input.commandId:null;
+   let spent:SpendOutcome;
+   try{spent=await deps.confirm.store.spend({id:checked.id,workspaceId:identity.workspaceId,tool:operation,expiresAt:checked.expiresAt,commandId:commandIdGiven},now())}
+   catch(error){const kind=error instanceof ConfirmStoreUnavailable?error.message:'unreachable';return refuse(kind==='missing_table'?`The record of confirmed calls is not set up in this congregation's database yet (db/mcp-confirm.sql), so ${operation} cannot be confirmed. Nothing was sent. Ask whoever runs the database to apply it, or use the Companion deck or the console.`:kind==='not_available'?`The record of confirmed calls is not available to this server (the database refused it), so ${operation} cannot be confirmed. Nothing was sent. Ask an administrator, or use the Companion deck or the console.`:`The record of confirmed calls could not be reached, so ${operation} was not sent. Nothing was changed. Try a fresh preview shortly (call ${operation} without confirmToken), or use the Companion deck or the console.`,{confirmation:'store_unavailable'})}
+   if(spent==='spent')return refuse(`This confirmToken was already used, so this call was not sent. The earlier call with it may or may not have reached the output. Read get_live_state; if ${operation} is still needed, call it again without confirmToken for a fresh preview and ask the person again.`,{confirmation:'spent'});
+   confirmed={confirmed:true,...(spent==='retry'?{retry:'This token was already used by a call with this same commandId, so this call went to the live service as a retry: it replays that command rather than pressing again.'}:{}),previewRevision:checked.previewRevision,...(checked.previewRevision!==null&&checked.previewRevision!==before.revision?{changedSincePreview:`The output changed after the preview (revision ${checked.previewRevision} then, ${before.revision} when this ran). Tell the person.`}:{})};
   }
 
   const commandId=typeof input.commandId==='string'?input.commandId:randomUUID();

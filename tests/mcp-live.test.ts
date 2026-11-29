@@ -244,5 +244,14 @@ test('through the rehearsal relay: cue log rows show mcp and the commandId, and 
   assert.equal(overridden.isError,false,overridden.text);
   const last=((await (await relayFetch('/history')).json()) as {rows:{action:string;source:string;commandId:string|null}[]}).rows.at(-1);
   assert.deepEqual(last,{...last,action:'clear',source:'mcp',commandId:'agent-e2e-000003'});
+  // A retry after a lost reply: the same confirmToken and the same commandId reach the relay, whose
+  // receipt replays the command, so the cue log gains one row, not two.
+  const retryArgs={immediate:true,override:true,reason:'Rehearsal: retry after a lost reply',commandId:'agent-e2e-000004'};
+  const preview=await tool(handler,'clear_now',retryArgs);
+  const once=await tool(handler,'clear_now',{...retryArgs,confirmToken:preview.value.confirmToken});
+  const twice=await tool(handler,'clear_now',{...retryArgs,confirmToken:preview.value.confirmToken});
+  assert.equal(once.value.outcome,'applied',once.text);assert.equal(twice.value.outcome,'replayed',twice.text);assert.ok(twice.value.confirmation.retry);
+  const cuts=((await (await relayFetch('/history')).json()) as {rows:{action:string;commandId:string|null}[]}).rows.filter(row=>row.commandId==='agent-e2e-000004');
+  assert.deepEqual(cuts.map(row=>row.action),['cut'],'two identical confirmed calls: one press');
  }finally{for(const [key,value] of [['RELAY_URL',saved.url],['RELAY_SECRET',saved.secret]] as const){if(value===undefined)delete process.env[key];else process.env[key]=value}}
 });

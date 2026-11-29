@@ -20,7 +20,7 @@ export const runtime='nodejs';
 export const maxDuration=60;
 // V3: the live tools go through the same command core as POST /api/command and read the same
 // snapshot as GET /api/state; the deck guard window is workspace configuration.
-// The two-step yes for clear_now and overrides: a key derived from the relay secret, spent tokens in Postgres.
+// The two-step for clear_now and overrides: a key derived from the relay secret, spent tokens in Postgres.
 const liveOperation=createLiveOperation({command:runMcpCommand,state:snapshot,catalog,guardMinutes:()=>deckGuardMinutes(),confirm:{key:workspaceId=>confirmKey(workspaceId),store:new PgConfirmStore(db)}});
 const handler=createAuthoringMcpHandler(authoringOperation,undefined,[],liveOperation);
 // L3: the tool schemas list layout ids from the registry as each request's server is built, so the

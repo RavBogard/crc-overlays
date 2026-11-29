@@ -27,9 +27,9 @@ type Rig={sent:Omit<LiveCommandBody,'clientId'|'sequence'>[];state:Record<string
 function rig(identity:McpIdentity,options:{deckPressedAgoMs?:number|null;store?:ConfirmStore;key?:(workspaceId:string)=>Buffer|null;command?:LiveDeps['command']}={}):Rig{
  const clock={now:50_000_000};
  const state:Record<string,Loose>={revision:9,cue:'shema-1',mode:'animate',updated:1,cuePayload:CUES[1],catalogVersion:'v1',renderers:[],controllers:[{client:'companion'}],bug:{on:true,page:'42'},logo:{on:true},lastPress:{control:null,companion:options.deckPressedAgoMs===null||options.deckPressedAgoMs===undefined?null:clock.now-options.deckPressedAgoMs,mcp:null}};
- const sent:Rig['sent']=[],logs:string[]=[],store=options.store??new MemoryConfirmStore();
+ const sent:Rig['sent']=[],logs:string[]=[],store=options.store??new MemoryConfirmStore(),receipts=new Set<string>();// the relay's receipts: a known commandId replays
  const deps:LiveDeps={
-  command:options.command??(async body=>{sent.push(body);state.revision+=1;if(body.action==='in'){state.cue=body.cue;state.cuePayload=CUES.find(cue=>cue.id===body.cue)??null}else if(body.action==='clear'||body.action==='cut'||(body.action==='out'&&body.cue===state.cue)){state.cue=null;state.cuePayload=null}if(body.action==='cut'){delete state.bug;delete state.logo}if(body.action==='bug')state.bug=body.bug;if(body.action==='logo')state.logo=(body.logo as {on:boolean}).on?{on:true}:undefined;state.renderers=[{id:'o',revision:state.revision,cue:state.cue,phase:'settled'}];return {status:200,body:{commandId:body.commandId,...state,serverTime:clock.now},outcome:'applied',originalOutcome:null,lastPress:state.lastPress} satisfies LiveCommandAnswer}),
+  command:options.command??(async body=>{if(body.commandId&&receipts.has(body.commandId))return {status:200,body:{commandId:body.commandId,...state,serverTime:clock.now},outcome:'replayed',originalOutcome:'applied',lastPress:state.lastPress} satisfies LiveCommandAnswer;if(body.commandId)receipts.add(body.commandId);sent.push(body);state.revision+=1;if(body.action==='in'){state.cue=body.cue;state.cuePayload=CUES.find(cue=>cue.id===body.cue)??null}else if(body.action==='clear'||body.action==='cut'||(body.action==='out'&&body.cue===state.cue)){state.cue=null;state.cuePayload=null}if(body.action==='cut'){delete state.bug;delete state.logo}if(body.action==='bug')state.bug=body.bug;if(body.action==='logo')state.logo=(body.logo as {on:boolean}).on?{on:true}:undefined;state.renderers=[{id:'o',revision:state.revision,cue:state.cue,phase:'settled'}];return {status:200,body:{commandId:body.commandId,...state,serverTime:clock.now},outcome:'applied',originalOutcome:null,lastPress:state.lastPress} satisfies LiveCommandAnswer}),
   state:async()=>structuredClone({...state,serverTime:clock.now}),
   catalog:async()=>({cues:CUES}),
   guardMinutes:()=>5,
@@ -52,7 +52,8 @@ async function call(r:Pick<Rig,'handler'|'identity'>,name:string,args:Record<str
 }
 function assertPreview(answer:Answer,tool:string){
  assert.equal(answer.isError,false,answer.text);
- assert.equal(answer.value.ok,true);assert.equal(answer.value.executed,false);assert.equal(answer.value.status,'awaiting_confirmation');assert.equal(answer.value.tool,tool);
+ assert.equal(answer.value.ok,undefined,'a preview is not the action, so it carries no ok');assert.equal(answer.value.executed,false);
+ assert.equal(Object.keys(answer.value).filter(key=>!['workspaceId','shortName','host'].includes(key))[0],'nothingHappened','the sentence leads');assert.equal(answer.value.status,'awaiting_confirmation');assert.equal(answer.value.tool,tool);
  assert.match(answer.value.nothingHappened,/^Nothing has happened yet/);
  assert.match(answer.value.confirmToken,/^lc1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/);
  assert.equal(answer.value.expiresInSeconds,CONFIRM_TTL_MS/1000);
@@ -103,7 +104,7 @@ for(const identity of WORKSPACES){
    assert.equal(again.isError,true);
    // take_out's graphic is gone after the first call, so its own check refuses the replay before the token is read.
    if(tool==='take_out')assert.match(again.value.refused,/not the graphic on screen now/);
-   else{assert.equal(again.value.confirmation,'spent',`${tool}: ${again.text}`);assert.match(again.value.refused,/already been used.*Nothing was changed/)}
+   else{assert.equal(again.value.confirmation,'spent',`${tool}: ${again.text}`);assert.match(again.value.refused,/already used, so this call was not sent\. The earlier call with it may or may not have reached the output\. Read get_live_state/)}
    assert.equal(r.sent.length,1,`${tool}: a replay sends nothing`);
    for(const line of r.logs)for(const part of token.split('.').slice(1))assert.ok(!line.includes(part),'the token is never logged');
   }
@@ -232,7 +233,13 @@ for(const identity of WORKSPACES){
   assert.match((await call(missing,'clear_now',{immediate:true,confirmToken:token})).value.refused,/not set up in this congregation's database yet \(db\/mcp-confirm\.sql\).*Nothing was sent/);
   const down=rig(identity,{store:{spend:async()=>{throw Error('connection refused')}}});
   const downToken=assertPreview(await call(down,'clear_now',{immediate:true}),'clear_now');
-  assert.match((await call(down,'clear_now',{immediate:true,confirmToken:downToken})).value.refused,/could not be reached.*was not sent/);
+  const downAnswer=await call(down,'clear_now',{immediate:true,confirmToken:downToken});
+  assert.match(downAnswer.value.refused,/could not be reached, so clear_now was not sent\. Nothing was changed\. Try a fresh preview shortly/);assert.doesNotMatch(downAnswer.value.refused,/same token/);
+  const refusedByDb=rig(identity,{store:new PgConfirmStore({query:async()=>{throw Object.assign(Error('permission denied for table mcp_confirm_spent'),{code:'42501'})}})});
+  const permToken=assertPreview(await call(refusedByDb,'clear_now',{immediate:true}),'clear_now');
+  const perm=await call(refusedByDb,'clear_now',{immediate:true,confirmToken:permToken});
+  assert.match(perm.value.refused,/not available to this server.*Nothing was sent/);assert.doesNotMatch(perm.value.refused,/could not be reached/);
+  assert.equal(refusedByDb.sent.length,0);
   assert.deepEqual([...missing.sent,...down.sent],[]);
  });
 
@@ -247,6 +254,65 @@ for(const identity of WORKSPACES){
   const failed=await call(failing,'clear_now',{immediate:true,confirmToken:failingToken});
   assert.equal(failed.isError,true);assert.match(failed.value.refused,/The confirmToken is used up/);
  });
+
+ test(`${ws}: an override's yes does not outlive the deck it was given for`,async()=>{
+  const args={cueId:'barechu',override:true,reason:'Rabbi asked'};
+  // The deck pressed 200 s ago at the preview (inside the 5-minute guard), then presses again 1 s ago.
+  const stale=rig(identity,{deckPressedAgoMs:200_000});
+  const staleToken=assertPreview(await call(stale,'show_graphic',args),'show_graphic');
+  assert.match(staleToken,/^lc1\./);
+  stale.clock.now+=20_000;stale.state.lastPress={...stale.state.lastPress,companion:stale.clock.now-1_000};stale.state.revision+=1;
+  const refused=await call(stale,'show_graphic',{...args,confirmToken:staleToken});
+  assert.equal(refused.isError,true);assert.equal(refused.value.confirmation,'deck_pressed');
+  assert.match(refused.value.refused,new RegExp(`^The person at the ${ws} Companion deck has pressed a button since the preview \\(1 second ago\\).*Nothing was sent\\. Call show_graphic again without confirmToken for a fresh preview`));
+  assert.equal(stale.sent.length,0);
+  // A fresh preview after that press is good, and it works.
+  const again=assertPreview(await call(stale,'show_graphic',args),'show_graphic');
+  assert.equal((await call(stale,'show_graphic',{...args,confirmToken:again})).isError,false);assert.equal(stale.sent.length,1);
+  // The deck was idle at the preview (no press on record), then someone presses.
+  const idle=rig(identity,{deckPressedAgoMs:null});
+  const idlePreview=await call(idle,'animate_out',{override:true,reason:'Wrong graphic is up'});
+  const idleToken=assertPreview(idlePreview,'animate_out');
+  assert.match(idlePreview.value.why,new RegExp(`no ${ws} Companion deck press is on record in the last 5 minutes`));assert.doesNotMatch(idlePreview.value.why,/takes the output from the person/);
+  idle.clock.now+=5_000;idle.state.lastPress={...idle.state.lastPress,companion:idle.clock.now-500};
+  const idleRefused=await call(idle,'animate_out',{override:true,reason:'Wrong graphic is up',confirmToken:idleToken});
+  assert.equal(idleRefused.value.confirmation,'deck_pressed');assert.match(idleRefused.value.refused,/has pressed a button since the preview.*Nothing was sent/);
+  assert.equal(idle.sent.length,0);
+  // No press since the preview: the yes stands.
+  const quiet=rig(identity,{deckPressedAgoMs:200_000});
+  const quietToken=assertPreview(await call(quiet,'show_graphic',args),'show_graphic');
+  quiet.clock.now+=30_000;
+  assert.equal((await call(quiet,'show_graphic',{...args,confirmToken:quietToken})).isError,false);
+ });
+
+ test(`${ws}: a token issued more than 30 seconds in the future is refused`,async()=>{
+  const r=rig(identity),args={immediate:true};
+  const binding={workspaceId:identity.workspaceId,tool:'clear_now',caller:callerHash({actor:'mcp:0123:member:m',clientId:'client-a',liveController:CONTROLLER}),args:argumentsHash({...args,target:'live'})};
+  const key=confirmKey(identity.workspaceId,ENV)!;
+  const ahead=issueConfirmToken(binding,key,r.clock.now+31_000,9).token;
+  const answer=await call(r,'clear_now',{...args,confirmToken:ahead});
+  assert.equal(answer.value.confirmation,'future');assert.match(answer.value.refused,/issued in the future.*Nothing was sent/);
+  assert.equal(r.sent.length,0);
+  const nearly=issueConfirmToken(binding,key,r.clock.now+29_000,9).token;
+  assert.equal((await call(r,'clear_now',{...args,confirmToken:nearly})).isError,false,'within 30 seconds of skew it is accepted');
+ });
+
+ test(`${ws}: a retry after a lost reply, same token and same commandId, replays at the relay and presses once`,async()=>{
+  const r=rig(identity,{deckPressedAgoMs:60_000});
+  const args={cueId:'barechu',override:true,reason:'Rabbi asked',commandId:'agent-press-0001'};
+  const token=assertPreview(await call(r,'show_graphic',args),'show_graphic');
+  const first=await call(r,'show_graphic',{...args,confirmToken:token});
+  assert.equal(first.isError,false,first.text);assert.equal(first.value.outcome,'applied');
+  const retry=await call(r,'show_graphic',{...args,confirmToken:token});
+  assert.equal(retry.isError,false,retry.text);assert.equal(retry.value.outcome,'replayed');assert.match(retry.value.confirmation.retry,/replays that command rather than pressing again/);
+  assert.equal(r.sent.length,1,'two identical confirmed calls: one press');
+  // Without a commandId every call presses anew, so a second use is refused.
+  const plain=rig(identity);
+  const plainToken=assertPreview(await call(plain,'clear_now',{immediate:true}),'clear_now');
+  assert.equal((await call(plain,'clear_now',{immediate:true,confirmToken:plainToken})).isError,false);
+  assert.equal((await call(plain,'clear_now',{immediate:true,confirmToken:plainToken})).value.confirmation,'spent');
+  assert.equal(plain.sent.length,1);
+ });
 }
 
 test('canonical arguments ignore key order, the token and the workspace, and nothing else',()=>{
@@ -258,6 +324,8 @@ test('canonical arguments ignore key order, the token and the workspace, and not
  assert.equal(expiresAt,1000+CONFIRM_TTL_MS);
  assert.deepEqual(checkConfirmToken(token,key,binding,expiresAt-1).ok,true);
  assert.deepEqual(checkConfirmToken(token,key,binding,expiresAt),{ok:false,reason:'expired'});
+ assert.deepEqual(checkConfirmToken(token,key,binding,1000-30_001),{ok:false,reason:'future'});
+ assert.equal(checkConfirmToken(token,key,binding,1000-30_000).ok,true);
  assert.deepEqual(checkConfirmToken(token,confirmKey('temple-bnai-israel-kalamazoo',ENV)!,binding,1000),{ok:false,reason:'unreadable'},'the key is per workspace');
  assert.doesNotMatch(Buffer.from(token.split('.')[3],'base64url').toString('latin1'),/clear_now|crc/,'the token is sealed, not just signed');
 });
@@ -271,18 +339,30 @@ test('PostgreSQL: one insert per token wins, even when many race, and expired ro
   const scoped=new Pool({connectionString:process.env.TEST_DATABASE_URL,max:8,options:`-c search_path=${schema}`});
   try{
    const missing=new PgConfirmStore(scoped);
-   await assert.rejects(missing.spend({id:'x',workspaceId:'crc',tool:'clear_now',expiresAt:1},0),/missing_table/,'no table: refused, not allowed');
+   await assert.rejects(missing.spend({id:'x',workspaceId:'crc',tool:'clear_now',expiresAt:1,commandId:null},0),/missing_table/,'no table: refused, not allowed');
    const sql=fs.readFileSync(new URL('../db/mcp-confirm.sql',import.meta.url),'utf8');
-   await scoped.query(sql);await scoped.query(sql);// idempotent
+   // A database that took the first version of the file (no command_id) is told it is not set up, then upgraded in place.
+   await scoped.query('CREATE TABLE mcp_confirm_spent(token_hash text PRIMARY KEY,workspace_id text NOT NULL,tool text NOT NULL,spent_at bigint NOT NULL,expires bigint NOT NULL)');
+   await scoped.query("INSERT INTO mcp_confirm_spent VALUES('old-row','crc','clear_now',1,9007199254740991)");
+   await assert.rejects(missing.spend({id:'y',workspaceId:'crc',tool:'clear_now',expiresAt:1,commandId:null},0),/missing_table/,'first-version table: refused');
+   await scoped.query(sql);await scoped.query(sql);// idempotent, over the first version too
+   assert.equal((await scoped.query("SELECT count(*)::int AS n FROM mcp_confirm_spent WHERE token_hash='old-row' AND command_id IS NULL")).rows[0].n,1,'existing rows are kept');
+   await scoped.query("DELETE FROM mcp_confirm_spent WHERE token_hash='old-row'");
    const store=new PgConfirmStore(scoped);
    const now=Date.now();
-   const results=await Promise.all(Array.from({length:8},()=>store.spend({id:'race-1',workspaceId:'crc',tool:'clear_now',expiresAt:now+CONFIRM_TTL_MS},now)));
-   assert.equal(results.filter(Boolean).length,1);
-   assert.equal(await store.spend({id:'race-2',workspaceId:'temple-bnai-israel-kalamazoo',tool:'show_graphic',expiresAt:now+1000},now),true);
+   const results=await Promise.all(Array.from({length:8},()=>store.spend({id:'race-1',workspaceId:'crc',tool:'clear_now',expiresAt:now+CONFIRM_TTL_MS,commandId:null},now)));
+   assert.deepEqual(results.filter(result=>result==='fresh').length,1);assert.equal(results.filter(result=>result==='spent').length,7);
+   // A retry with the spend's own commandId goes on; any other commandId, or none, is refused.
+   assert.equal(await store.spend({id:'retry-1',workspaceId:'crc',tool:'clear_now',expiresAt:now+CONFIRM_TTL_MS,commandId:'agent-press-0001'},now),'fresh');
+   assert.equal(await store.spend({id:'retry-1',workspaceId:'crc',tool:'clear_now',expiresAt:now+CONFIRM_TTL_MS,commandId:'agent-press-0001'},now),'retry');
+   assert.equal(await store.spend({id:'retry-1',workspaceId:'crc',tool:'clear_now',expiresAt:now+CONFIRM_TTL_MS,commandId:'agent-press-0002'},now),'spent');
+   assert.equal(await store.spend({id:'retry-1',workspaceId:'crc',tool:'clear_now',expiresAt:now+CONFIRM_TTL_MS,commandId:null},now),'spent');
+   await scoped.query('DELETE FROM mcp_confirm_spent WHERE command_id IS NOT NULL');
+   assert.equal(await store.spend({id:'race-2',workspaceId:'temple-bnai-israel-kalamazoo',tool:'show_graphic',expiresAt:now+1000,commandId:null},now),'fresh');
    const rows=(await scoped.query('SELECT token_hash,workspace_id,tool FROM mcp_confirm_spent ORDER BY workspace_id')).rows;
    assert.equal(rows.length,2);assert.ok(rows.every(row=>!/race/.test(row.token_hash)),'only a hash of the id is stored');
    // An hour past expiry a row is deleted on the next spend.
-   await store.spend({id:'race-3',workspaceId:'crc',tool:'clear_now',expiresAt:now+2*60*60_000+CONFIRM_TTL_MS},now+2*60*60_000);
+   await store.spend({id:'race-3',workspaceId:'crc',tool:'clear_now',expiresAt:now+2*60*60_000+CONFIRM_TTL_MS,commandId:null},now+2*60*60_000);
    assert.equal((await scoped.query('SELECT count(*)::int AS n FROM mcp_confirm_spent')).rows[0].n,1);
    // End to end through the handler with the real store: concurrent second calls press once, in each workspace.
    for(const identity of WORKSPACES){
