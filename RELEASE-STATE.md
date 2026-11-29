@@ -4,6 +4,8 @@ What is deployed right now. Update this file on every release — it is the one 
 "what is live", and it is short so it can be read under pressure. The history is in
 `docs/planning/2026-09-deploys/` (25 deploy records, the release chain, the phase build notes).
 
+**2026-11-28 Central, CRC only, from `main`:** the MCP server moves to SDK 2.4 and is tested on the 2026-07-28 revision, every OAuth authorize redirect carries `iss` (RFC 9207), and all 133 tools carry a title and explicit hints. Released to CRC by a push to `main` at `7ae63976917c93e2a30c98686a013feb3221b951` (Vercel git integration). No relay release, no migration, no published graphic edits. **TBI has not had this release:** run `node scripts/deploy-workspaces.mjs --commit 7ae63976917c93e2a30c98686a013feb3221b951 --confirm-production` from a machine with the production credentials, then bring the table below up to date. The table below was not re-verified in this pass; `main` had moved past the tag it names before this release.
+
 **Last updated: 2026-10-09 Central.** The spinning logo's white outline is removed, alongside Michael's latest main-branch changes, in `overlays-2026-10-09-logo`. Resolve the paired source SHA with `git rev-parse overlays-2026-10-09-logo^{commit}`. Details and verification locations: `docs/planning/2026-10-09-logo-outline/STATE.md`.
 
 ## Web, per workspace
