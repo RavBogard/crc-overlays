@@ -101,7 +101,8 @@ export function createAuthoringMcpHandler(authoringOperation:AuthoringOperation,
   const server=new McpServer({name:`${identity.shortName} Overlay Authoring`,version:'1.0.0'},{instructions:instructions(identity),cacheHints:{'tools/list':TOOLS_LIST_CACHE_HINT}});
   const registerFor=({scope,operation}:ScopedArea):RegisterTool=>(name:string,description:string,inputSchema:z.ZodObject,annotations)=>{
    const writes=annotations.readOnlyHint===false,schema=inputSchema.extend({workspace:writes?workspaceField(identity):workspaceField(identity).optional()});
-   server.registerTool(name,{description,inputSchema:schema.shape,annotations},async (input:Record<string,unknown>)=>{
+   const {title,...hints}=annotations;
+   server.registerTool(name,{title,description,inputSchema:schema.shape,annotations:hints},async (input:Record<string,unknown>)=>{
     if(!ANY_SCOPE_TOOLS.has(name)&&!granted.has(scope))return scopeRefusal(name,scope,identity);
     if((writes||input.workspace!==undefined)&&!namesWorkspace(input.workspace,identity))return workspaceRefusal(input.workspace,identity);
     const {workspace:named,...parsed}=schema.parse(input) as Record<string,unknown>;void named;ensureCoverage(parsed);

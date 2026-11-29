@@ -129,7 +129,7 @@ test('a refresh carries only what the role still allows',async()=>{
 });
 
 // A fixture area with one live-scoped tool: the gate is proved before V3 registers the real ones.
-const LIVE_FIXTURE:ScopedArea={scope:'crc.live',register:register=>register('test_live_probe','Test-only live tool.',z.object({}).strict(),{readOnlyHint:true})};
+const LIVE_FIXTURE:ScopedArea={scope:'crc.live',register:register=>register('test_live_probe','Test-only live tool.',z.object({}).strict(),{title:'Test live probe',readOnlyHint:true,openWorldHint:false})};
 const auth=(scopes:string[])=>({token:'test',clientId:'client',scopes,expiresAt:Math.floor(Date.now()/1000)+60,resource:new URL('https://crc.example/api/mcp'),extra:{actor:'mcp:test-actor'}}) satisfies AuthInfo;
 const call=(name:string,args:Record<string,unknown>={})=>new Request('https://crc.example/api/mcp',{method:'POST',headers:{'content-type':'application/json','accept':'application/json, text/event-stream'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name,arguments:{workspace:'crc',...args}}})});
 async function payload(response:Response):Promise<unknown>{const text=await response.text();if(response.headers.get('content-type')?.includes('application/json'))return JSON.parse(text);const data=text.split(/\r?\n/).find(line=>line.startsWith('data: '))?.slice(6);assert.ok(data,'SSE response has a data event');return JSON.parse(data)}

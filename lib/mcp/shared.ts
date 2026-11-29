@@ -2,7 +2,21 @@ import {z} from 'zod/v4';
 import {layoutIds} from '../layout-registry';
 import {TEXT_SIZE_IDS,type TextSizePreset} from '../template-looks';
 
-export type ToolAnnotations={readOnlyHint?:boolean;idempotentHint?:boolean;destructiveHint?:boolean};
+/**
+ * What a client is told about each tool before it calls it. Claude reads these to decide when to ask
+ * the person first, so every tool states them all rather than leaving them to the spec's defaults
+ * (which treat an unmarked write as destructive and every tool as open-world):
+ * - title: a short human name, sentence case, the same in every workspace.
+ * - readOnlyHint: also decides whether `workspace` is required (lib/mcp.ts registerFor).
+ * - destructiveHint, on every write: true when it deletes, retires or withdraws something, publishes
+ *   or changes what the live library offers, discards stored work with no revision to go back to, or
+ *   touches the live output.
+ * - openWorldHint: true when it reaches beyond this deployment (the centralreform.live setlist, the
+ *   partner congregation's shared library, an image fetched from a URL, a link anyone can open).
+ * - idempotentHint, where repeating the same call changes nothing further.
+ */
+type HintsAll={title:string;openWorldHint:boolean;idempotentHint?:boolean};
+export type ToolAnnotations=HintsAll&({readOnlyHint:true;destructiveHint?:never}|{readOnlyHint:false;destructiveHint:boolean});
 // Each lib/mcp/<area>.ts module registers its tools through this one function, so validation,
 // coverage checks and result shaping stay in lib/mcp.ts and cannot drift between areas.
 export type RegisterTool=(name:string,description:string,inputSchema:z.ZodObject,annotations:ToolAnnotations)=>void;
