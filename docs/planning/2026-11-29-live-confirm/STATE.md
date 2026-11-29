@@ -10,8 +10,16 @@
 - Token lifetime 3 minutes; a token issued more than 30 seconds ahead of the server's clock is refused.
 - An override's token seals the deck's newest Companion press the preview saw; any newer press refuses the second call (nothing sent, preview again). `clear_now` without override reports `changedSincePreview` instead.
 - Single use recorded in Postgres (`db/mcp-confirm.sql`). A retry with the same token and the same `commandId` goes on to the relay, which replays by `commandId` (receipt checked first in `decideCommand`; the legacy Postgres path skips a known command id). Tested against the rehearsal relay: two identical confirmed calls, one cue-log row. `clear_now` keeps `idempotentHint:true`.
+- The token seals a hash of the command the preview computed (action, cue, ifCue, scan card, logo). A confirmed call recomputes it from current state and refuses (`command_changed`) before spending or sending if it differs, on a first use and on a retry, so it can only send what was previewed.
+- A confirmed override without its own `ifRevision` is sent with the revision read at confirm; the relay checks receipts before preconditions, so a genuine retry still replays (tested against the rehearsal relay).
+- Press times readable at the preview but not at confirm refuse an override (`deck_unknown`).
 - A stray token on a call that needs none is refused rather than ignored.
 - The console's WebMCP tool `set_overlay_cue` no longer offers `cut`; the console's own CLEAR NOW button for a person is unchanged, as is `/api/command`.
+
+**Documented limits.**
+- Deck presses are compared by millisecond timestamp: a second press in the same millisecond as the sealed one is not seen as newer.
+- Only Companion presses count as the deck; a console press does not trigger `deck_pressed` (it can still make the command differ, which is refused, and the confirm-time `ifRevision` catches a change right before the send).
+- Relay receipts are capped at 2048; a retry whose receipt was evicted inside the 3-minute token life would press again rather than replay.
 
 **Open items (not fixed here).**
 - The console's WebMCP tool (`set_overlay_cue`, `app/console.tsx`) does not go through the deck guard: a browser agent on the console can still `in` and `clear` while the deck is in use, through `/api/command`.

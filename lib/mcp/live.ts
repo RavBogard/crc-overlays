@@ -2,7 +2,7 @@ import {randomUUID} from 'node:crypto';
 import {z} from 'zod/v4';
 import {COMMAND_ID_PATTERN,SERVICE_REF_PATTERN,readCommandAnswer,type LastPress,type LiveCommandAnswer,type LiveCommandBody} from '../live-command';
 import {panelNeighbour,type PanelCue} from '../panel-navigation';
-import {CONFIRM_TTL_MS,ConfirmStoreUnavailable,argumentsHash,callerHash,checkConfirmToken,issueConfirmToken,type ConfirmRefusal,type ConfirmStore,type SpendOutcome} from '../live-confirm';
+import {CONFIRM_TTL_MS,ConfirmStoreUnavailable,argumentsHash,callerHash,checkConfirmToken,commandHash,issueConfirmToken,type ConfirmRefusal,type ConfirmStore,type SpendOutcome} from '../live-confirm';
 import type {McpIdentity,RegisterTool} from './shared';
 
 // Live control of the output (Track V, V3). Every tool here needs crc.live (lib/mcp.ts) and is
@@ -106,7 +106,7 @@ const CONFIRM_REFUSALS:Record<ConfirmRefusal,string>={
  caller:'This confirmToken was issued to a different connection or person, so it cannot be used by this one.',
  arguments:'The arguments are not the ones the preview was made for, so the person has not agreed to this call.',
  expired:`This confirmToken has expired (a token lasts ${CONFIRM_TTL_MS/60_000} minutes, because the output moves on quickly during a service).`,
- future:'This confirmToken says it was issued in the future, which this server never does, so it cannot be used.',
+ future:'This confirmToken says it was issued more than 30 seconds in the future by this server\'s clock, so it cannot be used.',
 };
 
 export function createLiveOperation(deps:LiveDeps):LiveOperation{
@@ -206,7 +206,7 @@ export function createLiveOperation(deps:LiveDeps):LiveOperation{
     :`override:true was passed, but no ${identity.shortName} Companion deck press is on record in the last ${minutes} minutes, so nobody at the deck appears to be running the output. It still takes two calls because override was passed.${operation==='clear_now'?' clear_now also cuts at once and removes the scan card and the resting logo.':''}`;
    const deckPressAt=before.lastPress?.companion??null;
    if(token===null){
-    const issued=issueConfirmToken(binding,key,now(),before.revision,deckPressAt),expiresAt=new Date(issued.expiresAt).toISOString(),press=before.lastPress;
+    const issued=issueConfirmToken(binding,key,now(),{previewRevision:before.revision,deckPressAt,pressDataKnown:before.lastPress!==null,command:commandHash(body)}),expiresAt=new Date(issued.expiresAt).toISOString(),press=before.lastPress;
     // No `ok`: this is not the action. The sentence leads, so a client that reads the first line reads it.
     return {nothingHappened:`Nothing has happened yet: ${operation} was not sent and ${where} is unchanged.`,
      executed:false,status:'awaiting_confirmation',tool:operation,target:'live',
@@ -218,24 +218,34 @@ export function createLiveOperation(deps:LiveDeps):LiveOperation{
    }
    const checked=checkConfirmToken(token,key,binding,now());
    if(!checked.ok)return refuse(`${CONFIRM_REFUSALS[checked.reason]} Nothing was sent. Call ${operation} again without confirmToken to get a fresh preview, show it to the person, and use the new token only after they say yes.`,{confirmation:checked.reason});
+   // A confirmed call sends exactly what was previewed or nothing: the command is worked out again
+   // from the state read now, and a different one (another panel step, another page) is refused,
+   // on a first use and on a retry alike, before the token is spent or anything is sent.
+   if(commandHash(body)!==checked.command)return refuse(`The output has changed since the preview, so ${operation} would no longer do what was previewed (now it would: ${would}). Nothing was sent. If an earlier call with this token was sent, read get_live_state to see whether it landed. If ${operation} is still needed, call it again without confirmToken for a fresh preview and ask the person again.`,{confirmation:'command_changed',live:liveSummary(before)});
+   // Press times were readable at the preview and are not now: the deck cannot be checked.
+   if(override&&checked.pressDataKnown&&before.lastPress===null)return refuse(`The live service reported Companion deck presses at the preview but does not now, so whether the person at the ${identity.shortName} deck has pressed since cannot be checked. Nothing was sent. Try a fresh preview shortly (call ${operation} without confirmToken).`,{confirmation:'deck_unknown'});
    // An override's yes was given for the deck as the preview saw it. A Companion press since then
    // means the person at the deck is working the output now: the yes no longer stands.
    if(override&&deckPressAt!==null&&(checked.deckPressAt===null||deckPressAt>checked.deckPressAt))return refuse(`The person at the ${identity.shortName} Companion deck has pressed a button since the preview (${ago(Math.max(0,(before.serverTime??now())-deckPressAt))} ago), so the yes given for that preview no longer stands. Nothing was sent. Call ${operation} again without confirmToken for a fresh preview, show it to the person, and use the new token only after they say yes.`,{confirmation:'deck_pressed',deckGuard:guard});
    const commandIdGiven=typeof input.commandId==='string'?input.commandId:null;
    let spent:SpendOutcome;
    try{spent=await deps.confirm.store.spend({id:checked.id,workspaceId:identity.workspaceId,tool:operation,expiresAt:checked.expiresAt,commandId:commandIdGiven},now())}
-   catch(error){const kind=error instanceof ConfirmStoreUnavailable?error.message:'unreachable';return refuse(kind==='missing_table'?`The record of confirmed calls is not set up in this congregation's database yet (db/mcp-confirm.sql), so ${operation} cannot be confirmed. Nothing was sent. Ask whoever runs the database to apply it, or use the Companion deck or the console.`:kind==='not_available'?`The record of confirmed calls is not available to this server (the database refused it), so ${operation} cannot be confirmed. Nothing was sent. Ask an administrator, or use the Companion deck or the console.`:`The record of confirmed calls could not be reached, so ${operation} was not sent. Nothing was changed. Try a fresh preview shortly (call ${operation} without confirmToken), or use the Companion deck or the console.`,{confirmation:'store_unavailable'})}
+   catch(error){const kind=error instanceof ConfirmStoreUnavailable?error.message:'unreachable';return refuse(kind==='outdated_table'?`The confirmation table in this congregation's database is not up to date (it predates command_id), so ${operation} cannot be confirmed. Nothing was sent. Ask whoever runs the database to apply db/mcp-confirm.sql, or use the Companion deck or the console.`:kind==='missing_table'?`The record of confirmed calls is not set up in this congregation's database yet (db/mcp-confirm.sql), so ${operation} cannot be confirmed. Nothing was sent. Ask whoever runs the database to apply it, or use the Companion deck or the console.`:kind==='not_available'?`The record of confirmed calls is not available to this server (the database refused it), so ${operation} cannot be confirmed. Nothing was sent. Ask an administrator, or use the Companion deck or the console.`:`The record of confirmed calls could not be reached, so ${operation} was not sent. Nothing was changed. Try a fresh preview shortly (call ${operation} without confirmToken), or use the Companion deck or the console.`,{confirmation:'store_unavailable'})}
    if(spent==='spent')return refuse(`This confirmToken was already used, so this call was not sent. The earlier call with it may or may not have reached the output. Read get_live_state; if ${operation} is still needed, call it again without confirmToken for a fresh preview and ask the person again.`,{confirmation:'spent'});
-   confirmed={confirmed:true,...(spent==='retry'?{retry:'This token was already used by a call with this same commandId, so this call went to the live service as a retry: it replays that command rather than pressing again.'}:{}),previewRevision:checked.previewRevision,...(checked.previewRevision!==null&&checked.previewRevision!==before.revision?{changedSincePreview:`The output changed after the preview (revision ${checked.previewRevision} then, ${before.revision} when this ran). Tell the person.`}:{})};
+   confirmed={confirmed:true,expiresAt:new Date(checked.expiresAt).toISOString(),...(spent==='retry'?{retry:true}:{}),previewRevision:checked.previewRevision,...(checked.previewRevision!==null&&checked.previewRevision!==before.revision?{changedSincePreview:`The output changed after the preview (revision ${checked.previewRevision} then, ${before.revision} when this ran). Tell the person.`}:{})};
   }
 
   const commandId=typeof input.commandId==='string'?input.commandId:randomUUID();
-  const sent={...body,commandId,...(typeof input.serviceId==='string'?{serviceRef:input.serviceId}:{}),...(input.ifRevision!==undefined?{ifRevision:input.ifRevision}:{})};
+  // A confirmed override with no ifRevision of its own is sent conditional on the revision just read,
+  // so a deck press between that read and this send is refused by the relay. The relay checks a
+  // commandId's receipt before any precondition (decideCommand), so a genuine retry still replays.
+  const ifRevision=input.ifRevision!==undefined?input.ifRevision:confirmed&&override?before.revision:undefined;
+  const sent={...body,commandId,...(typeof input.serviceId==='string'?{serviceRef:input.serviceId}:{}),...(ifRevision!==undefined?{ifRevision}:{})};
   const answer=await deps.command(sent,extra);
   const answered=record(answer.body);
   if(answer.status!==200){
    const error=typeof answered?.error==='string'?answered.error:'The live service did not accept the command.';
-   const spentNote=confirmed?' The confirmToken is used up; for another try, call again without it for a fresh preview and ask the person again.':'';
+   const spentNote=!confirmed?'':typeof input.commandId==='string'?` The same call (the same arguments, commandId and confirmToken) may be retried until ${String(confirmed.expiresAt)}; it is sent only if the output still matches the preview, and the live service replays rather than presses again if the first attempt landed.`:' The confirmToken is used up; for another try, call again without it for a fresh preview and ask the person again.';
    const precondition=answer.status===409&&typeof answered?.precondition==='string'?answered.precondition:null;
    return refuse(`${error}${/[.!?]$/.test(error)?'':'.'}${precondition?' Read get_live_state and decide again.':''} (${operation} was not applied.)${spentNote}`,{commandId,status:answer.status,...(precondition?{precondition}:{})});
   }
@@ -251,6 +261,8 @@ export function createLiveOperation(deps:LiveDeps):LiveOperation{
   const outcome=answer.outcome;
   const renderer=outcome==='superseded'?{acknowledged:false,status:'superseded',waitedMs:0,sentence:'A newer press from this connection had already been applied, so this one changed nothing.'}:await waitForRenderer(revision,after);
   const outcomeSentence=outcome==='replayed'?' This commandId had already been sent, so the first answer was replayed and nothing was pressed again.':'';
+  // A retry is described from what the live service actually did with it, not from the attempt.
+  if(confirmed?.retry===true)confirmed={...confirmed,retry:outcome==='replayed'?'This token had been used by an earlier call with this same commandId, and that press had landed: the live service replayed it, so nothing was pressed again.':outcome==='applied'?'This token had been used by an earlier call with this same commandId whose press had not landed, so this call pressed.':outcome==='superseded'?'This token had been used by an earlier call with this same commandId; the live service treated this one as superseded, so it changed nothing.':'This token had been used by an earlier call with this same commandId; the live service did not say whether it replayed or pressed. Read get_live_state.'};
   return {ok:true,tool:operation,target:'live',commandId,outcome,revision,did:did+outcomeSentence,...extraResult,renderer,live:after?liveSummary({...after,name:after.name??(after.cue===before.cue?before.name:null)}):null,...(overridden?{override:overridden}:{}),...(confirmed?{confirmation:confirmed}:{})};
  };
 }

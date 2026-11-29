@@ -6,7 +6,7 @@ import type {AuthInfo} from '@modelcontextprotocol/server';
 import {createAuthoringMcpHandler,type McpIdentity} from '../lib/mcp.ts';
 import {createLiveOperation,type LiveDeps} from '../lib/mcp/live.ts';
 import type {LiveCommandAnswer,LiveCommandBody} from '../lib/live-command.ts';
-import {CONFIRM_TTL_MS,ConfirmStoreUnavailable,MemoryConfirmStore,PgConfirmStore,argumentsHash,callerHash,canonicalJson,checkConfirmToken,confirmKey,issueConfirmToken,type ConfirmStore} from '../lib/live-confirm.ts';
+import {CONFIRM_TTL_MS,ConfirmStoreUnavailable,MemoryConfirmStore,PgConfirmStore,argumentsHash,callerHash,canonicalJson,checkConfirmToken,commandHash,confirmKey,issueConfirmToken,type ConfirmStore} from '../lib/live-confirm.ts';
 
 // The two-step yes for live calls that reach other people or cannot be undone: clear_now always,
 // and any live call with override:true. Every case runs for both congregations. The command core
@@ -17,6 +17,8 @@ type Loose=any;
 const CRC:McpIdentity={workspaceId:'crc',shortName:'CRC',organizationName:'Central Reform Congregation',host:'overlays.centralreform.org'};
 const TBI:McpIdentity={workspaceId:'temple-bnai-israel-kalamazoo',shortName:'TBI',organizationName:"Temple B'nai Israel",host:'overlays.templebnaiisrael.com'};
 const WORKSPACES=[CRC,TBI];
+// What a clear_now preview seals: the relay body it would send, and the deck as it was.
+const CUT_SEAL={previewRevision:9,deckPressAt:null,pressDataKnown:true,command:commandHash({action:'cut',cue:null})};
 const ENV={RELAY_SECRET:'relay-secret-for-tests-only-0123456789'};
 const CONTROLLER='mcp-0123456789abcdef0123456789abcdef01234567',OTHER_CONTROLLER='mcp-fedcba9876543210fedcba9876543210fedcba98';
 const auth=(over:{actor?:string;clientId?:string;controller?:string|null;scopes?:string[]}={})=>({token:'test',clientId:over.clientId??'client-a',scopes:over.scopes??['crc.live'],expiresAt:Math.floor(Date.now()/1000)+600,resource:new URL('https://overlays.example/api/mcp'),extra:{actor:over.actor??'mcp:0123:member:m',...(over.controller===null?{}:{liveController:over.controller??CONTROLLER})}}) satisfies AuthInfo;
@@ -102,8 +104,10 @@ for(const identity of WORKSPACES){
    // Replay: the same token again is refused and sends nothing more.
    const again=await call(r,tool,{...args,confirmToken:token});
    assert.equal(again.isError,true);
-   // take_out's graphic is gone after the first call, so its own check refuses the replay before the token is read.
+   // take_out's graphic is gone after the first call, so its own check refuses the replay before the token is read;
+   // a panel step worked out from the new state is not the previewed one, so it is refused before the store is asked.
    if(tool==='take_out')assert.match(again.value.refused,/not the graphic on screen now/);
+   else if(tool==='next_panel'||tool==='previous_panel')assert.equal(again.value.confirmation,'command_changed',`${tool}: ${again.text}`);
    else{assert.equal(again.value.confirmation,'spent',`${tool}: ${again.text}`);assert.match(again.value.refused,/already used, so this call was not sent\. The earlier call with it may or may not have reached the output\. Read get_live_state/)}
    assert.equal(r.sent.length,1,`${tool}: a replay sends nothing`);
    for(const line of r.logs)for(const part of token.split('.').slice(1))assert.ok(!line.includes(part),'the token is never logged');
@@ -147,7 +151,7 @@ for(const identity of WORKSPACES){
   // Tampering: any edited character, a forged token sealed under another key, junk.
   const parts=token.split('.');
   for(const index of [1,2,3]){const edited=[...parts];const chars=edited[index].split('');chars[3]=chars[3]==='A'?'B':'A';edited[index]=chars.join('');refused(await call(r,'clear_now',{...args,confirmToken:edited.join('.')}),'unreadable',/altered/)}
-  const forged=issueConfirmToken({workspaceId:identity.workspaceId,tool:'clear_now',caller:callerHash({actor:'mcp:0123:member:m',clientId:'client-a',liveController:CONTROLLER}),args:argumentsHash(args)},Buffer.alloc(32,1),r.clock.now,9).token;
+  const forged=issueConfirmToken({workspaceId:identity.workspaceId,tool:'clear_now',caller:callerHash({actor:'mcp:0123:member:m',clientId:'client-a',liveController:CONTROLLER}),args:argumentsHash(args)},Buffer.alloc(32,1),r.clock.now,{...CUT_SEAL,previewRevision:9}).token;
   refused(await call(r,'clear_now',{...args,confirmToken:forged}),'unreadable',/altered/);
   refused(await call(r,'clear_now',{...args,confirmToken:'lc1.a.b.c'}),'unreadable',/altered/);
   assert.equal((await call(r,'clear_now',{...args,confirmToken:'not a token!'})).isError,true,'a malformed token is refused by the schema');
@@ -289,11 +293,11 @@ for(const identity of WORKSPACES){
   const r=rig(identity),args={immediate:true};
   const binding={workspaceId:identity.workspaceId,tool:'clear_now',caller:callerHash({actor:'mcp:0123:member:m',clientId:'client-a',liveController:CONTROLLER}),args:argumentsHash({...args,target:'live'})};
   const key=confirmKey(identity.workspaceId,ENV)!;
-  const ahead=issueConfirmToken(binding,key,r.clock.now+31_000,9).token;
+  const ahead=issueConfirmToken(binding,key,r.clock.now+31_000,{...CUT_SEAL,previewRevision:9}).token;
   const answer=await call(r,'clear_now',{...args,confirmToken:ahead});
-  assert.equal(answer.value.confirmation,'future');assert.match(answer.value.refused,/issued in the future.*Nothing was sent/);
+  assert.equal(answer.value.confirmation,'future');assert.match(answer.value.refused,/issued more than 30 seconds in the future by this server's clock, so it cannot be used\. Nothing was sent/);
   assert.equal(r.sent.length,0);
-  const nearly=issueConfirmToken(binding,key,r.clock.now+29_000,9).token;
+  const nearly=issueConfirmToken(binding,key,r.clock.now+29_000,{...CUT_SEAL,previewRevision:9}).token;
   assert.equal((await call(r,'clear_now',{...args,confirmToken:nearly})).isError,false,'within 30 seconds of skew it is accepted');
  });
 
@@ -304,7 +308,7 @@ for(const identity of WORKSPACES){
   const first=await call(r,'show_graphic',{...args,confirmToken:token});
   assert.equal(first.isError,false,first.text);assert.equal(first.value.outcome,'applied');
   const retry=await call(r,'show_graphic',{...args,confirmToken:token});
-  assert.equal(retry.isError,false,retry.text);assert.equal(retry.value.outcome,'replayed');assert.match(retry.value.confirmation.retry,/replays that command rather than pressing again/);
+  assert.equal(retry.isError,false,retry.text);assert.equal(retry.value.outcome,'replayed');assert.match(retry.value.confirmation.retry,/that press had landed: the live service replayed it, so nothing was pressed again/);
   assert.equal(r.sent.length,1,'two identical confirmed calls: one press');
   // Without a commandId every call presses anew, so a second use is refused.
   const plain=rig(identity);
@@ -313,6 +317,79 @@ for(const identity of WORKSPACES){
   assert.equal((await call(plain,'clear_now',{immediate:true,confirmToken:plainToken})).value.confirmation,'spent');
   assert.equal(plain.sent.length,1);
  });
+
+ test(`${ws}: a confirmed call sends exactly the previewed command or nothing`,async()=>{
+  for(const [tool,start,previewed,drifted] of [['next_panel','shema-1','shema-2','shema-2'],['previous_panel','shema-2','shema-1','shema-3']] as const){
+   const args={override:true,reason:'Deck operator stepped away',commandId:`agent-${tool.replace('_','-')}-01`};
+   // First use, after the output moved (not by the deck: a console press), is refused before spending.
+   const drift=rig(identity,{deckPressedAgoMs:200_000});drift.state.cue=start;drift.state.cuePayload=CUES.find(cue=>cue.id===start);
+   const token=assertPreview(await call(drift,tool,args),tool);
+   drift.state.cue=drifted;drift.state.cuePayload=CUES.find(cue=>cue.id===drifted);drift.state.revision+=1;
+   const refused=await call(drift,tool,{...args,confirmToken:token});
+   assert.equal(refused.value.confirmation,'command_changed',refused.text);assert.match(refused.value.refused,new RegExp(`^The output has changed since the preview, so ${tool} would no longer do what was previewed.*Nothing was sent`));
+   assert.equal(drift.sent.length,0);
+   // Still unspent: back on the previewed panel, the same token sends the previewed step once.
+   drift.state.cue=start;drift.state.cuePayload=CUES.find(cue=>cue.id===start);
+   assert.equal((await call(drift,tool,{...args,confirmToken:token})).isError,false);
+   assert.deepEqual({cue:drift.sent[0].cue,ifCue:drift.sent[0].ifCue},{cue:previewed,ifCue:start});
+   // The reviewer's case: the first confirm meets a relay 409 because the output moved (no receipt is
+   // written), and the retry with the same token and commandId must not send a different step.
+   let first=true;const moved=rig(identity,{deckPressedAgoMs:200_000,command:async body=>{if(first){first=false;moved.state.cue=drifted;moved.state.cuePayload=CUES.find(cue=>cue.id===drifted);moved.state.revision+=1;return {status:409,body:{error:'The graphic on screen is not the one this command expected. Nothing was changed.',precondition:'ifCue'},outcome:null,originalOutcome:null,lastPress:null}}moved.sent.push(body);return {status:200,body:{commandId:body.commandId,...moved.state},outcome:'applied',originalOutcome:null,lastPress:moved.state.lastPress}}});
+   moved.state.cue=start;moved.state.cuePayload=CUES.find(cue=>cue.id===start);
+   const movedToken=assertPreview(await call(moved,tool,args),tool);
+   const conflict=await call(moved,tool,{...args,confirmToken:movedToken});
+   assert.equal(conflict.isError,true);assert.match(conflict.value.refused,/may be retried until .*sent only if the output still matches the preview/);
+   const retry=await call(moved,tool,{...args,confirmToken:movedToken});
+   assert.equal(retry.value.confirmation,'command_changed',retry.text);assert.equal(moved.sent.length,0,`${tool}: the retry cannot send a different step`);
+  }
+  // A retry after a 503 with the state unchanged sends the previewed body, once.
+  let failOnce=true;const flaky=rig(identity,{deckPressedAgoMs:200_000});const inner=flaky.deps.command;
+  flaky.deps.command=async(body,extra)=>{if(failOnce){failOnce=false;return {status:503,body:{error:'Command could not be confirmed. Check state before retrying with the same command ID.'},outcome:null,originalOutcome:null,lastPress:null}}return inner(body,extra)};
+  const handler=createAuthoringMcpHandler(async()=>{throw Error('authoring must not run')},()=>identity,[],createLiveOperation(flaky.deps));
+  const r={handler,identity};
+  const args={override:true,reason:'Deck operator stepped away',commandId:'agent-next-0503'};
+  const token=assertPreview(await call(r,'next_panel',args),'next_panel');
+  assert.match((await call(r,'next_panel',{...args,confirmToken:token})).value.refused,/may be retried until/);
+  const retried=await call(r,'next_panel',{...args,confirmToken:token});
+  assert.equal(retried.isError,false,retried.text);assert.equal(retried.value.outcome,'applied');
+  assert.match(retried.value.confirmation.retry,/whose press had not landed, so this call pressed/);
+  assert.equal(flaky.sent.length,1);assert.deepEqual({cue:flaky.sent[0].cue,ifCue:flaky.sent[0].ifCue},{cue:'shema-2',ifCue:'shema-1'});
+  // Without a commandId the token is used up after a refusal, and the result says so.
+  const plain=rig(identity,{command:async()=>({status:503,body:{error:'Command could not be confirmed.'},outcome:null,originalOutcome:null,lastPress:null})});
+  const plainToken=assertPreview(await call(plain,'clear_now',{immediate:true}),'clear_now');
+  assert.match((await call(plain,'clear_now',{immediate:true,confirmToken:plainToken})).value.refused,/The confirmToken is used up/);
+ });
+
+ test(`${ws}: a confirmed override is sent conditional on the revision it read, unless it named its own`,async()=>{
+  const r=rig(identity,{deckPressedAgoMs:200_000});
+  const args={cueId:'barechu',override:true,reason:'Rabbi asked'};
+  const token=assertPreview(await call(r,'show_graphic',args),'show_graphic');
+  r.state.revision=11;// moved, not by the deck, after the preview
+  assert.equal((await call(r,'show_graphic',{...args,confirmToken:token})).isError,false);
+  assert.equal(r.sent[0].ifRevision,11,'the revision read at confirm time');
+  const own={...args,ifRevision:12};
+  const ownToken=assertPreview(await call(r,'show_graphic',own),'show_graphic');
+  await call(r,'show_graphic',{...own,confirmToken:ownToken});
+  assert.equal(r.sent[1].ifRevision,12,'the caller\'s own ifRevision is kept');
+  // clear_now without override is sent as before, unconditional.
+  const plain=rig(identity);
+  const cut=assertPreview(await call(plain,'clear_now',{immediate:true}),'clear_now');
+  await call(plain,'clear_now',{immediate:true,confirmToken:cut});
+  assert.equal(plain.sent[0].ifRevision,undefined);
+ });
+
+ test(`${ws}: press data readable at the preview but not at confirm refuses an override`,async()=>{
+  const r=rig(identity,{deckPressedAgoMs:200_000});
+  const args={override:true,reason:'Wrong graphic is up'};
+  const token=assertPreview(await call(r,'animate_out',args),'animate_out');
+  delete r.state.lastPress;
+  const answer=await call(r,'animate_out',{...args,confirmToken:token});
+  assert.equal(answer.value.confirmation,'deck_unknown');assert.match(answer.value.refused,/cannot be checked\. Nothing was sent/);
+  assert.equal(r.sent.length,0);
+  const outdated=rig(identity,{store:new PgConfirmStore({query:async()=>{throw Object.assign(Error('column "command_id" does not exist'),{code:'42703'})}})});
+  const outdatedToken=assertPreview(await call(outdated,'clear_now',{immediate:true}),'clear_now');
+  assert.match((await call(outdated,'clear_now',{immediate:true,confirmToken:outdatedToken})).value.refused,/confirmation table in this congregation's database is not up to date.*apply db\/mcp-confirm\.sql/);
+ });
 }
 
 test('canonical arguments ignore key order, the token and the workspace, and nothing else',()=>{
@@ -320,7 +397,7 @@ test('canonical arguments ignore key order, the token and the workspace, and not
  assert.equal(argumentsHash({immediate:true,reason:'r',override:true}),argumentsHash({override:true,immediate:true,reason:'r',confirmToken:'x',workspace:'crc'}));
  assert.notEqual(argumentsHash({immediate:true}),argumentsHash({immediate:true,commandId:'abcdefgh'}));
  const key=confirmKey('crc',ENV)!,binding={workspaceId:'crc',tool:'clear_now',caller:'c',args:'a'};
- const {token,expiresAt}=issueConfirmToken(binding,key,1000,3);
+ const {token,expiresAt}=issueConfirmToken(binding,key,1000,{...CUT_SEAL,previewRevision:3});
  assert.equal(expiresAt,1000+CONFIRM_TTL_MS);
  assert.deepEqual(checkConfirmToken(token,key,binding,expiresAt-1).ok,true);
  assert.deepEqual(checkConfirmToken(token,key,binding,expiresAt),{ok:false,reason:'expired'});
@@ -344,7 +421,7 @@ test('PostgreSQL: one insert per token wins, even when many race, and expired ro
    // A database that took the first version of the file (no command_id) is told it is not set up, then upgraded in place.
    await scoped.query('CREATE TABLE mcp_confirm_spent(token_hash text PRIMARY KEY,workspace_id text NOT NULL,tool text NOT NULL,spent_at bigint NOT NULL,expires bigint NOT NULL)');
    await scoped.query("INSERT INTO mcp_confirm_spent VALUES('old-row','crc','clear_now',1,9007199254740991)");
-   await assert.rejects(missing.spend({id:'y',workspaceId:'crc',tool:'clear_now',expiresAt:1,commandId:null},0),/missing_table/,'first-version table: refused');
+   await assert.rejects(missing.spend({id:'y',workspaceId:'crc',tool:'clear_now',expiresAt:1,commandId:null},0),/outdated_table/,'first-version table: refused as out of date');
    await scoped.query(sql);await scoped.query(sql);// idempotent, over the first version too
    assert.equal((await scoped.query("SELECT count(*)::int AS n FROM mcp_confirm_spent WHERE token_hash='old-row' AND command_id IS NULL")).rows[0].n,1,'existing rows are kept');
    await scoped.query("DELETE FROM mcp_confirm_spent WHERE token_hash='old-row'");

@@ -12,7 +12,11 @@ import {createCipheriv,createDecipheriv,createHash,createHmac,randomBytes} from 
  * lib/companion-deck/export.ts derive theirs, so no existing secret is used as-is and no new
  * environment variable is needed. Inside: a random id, the workspace, the tool, a hash of the
  * caller (actor, OAuth client, live controller), a hash of the canonical arguments, the revision
- * the preview read, the deck's last Companion press the preview saw, and the issue and expiry times. Nothing in it is a credential; it is sealed so it cannot be
+ * the preview read, the deck's last Companion press the preview saw (and whether press data was
+ * readable at all), a hash of the exact command the preview computed (action, cue, ifCue, scan card,
+ * logo: everything in the relay body that depends on state), and the issue and expiry times. A
+ * confirmed call recomputes that command and sends nothing unless it matches, so it can only ever
+ * send what was previewed. Nothing in it is a credential; it is sealed so it cannot be
  * forged or edited, and so it says nothing to whoever holds it.
  *
  * Single use is recorded in Postgres (db/mcp-confirm.sql): the second call inserts the token's
@@ -51,21 +55,27 @@ export function argumentsHash(input:Record<string,unknown>){const rest={...input
 export function callerHash(caller:{actor:string;clientId:string|null;liveController:string|null}){return sha256(`caller\0${JSON.stringify([caller.actor,caller.clientId,caller.liveController])}`)}
 
 export type ConfirmBinding={workspaceId:string;tool:string;caller:string;args:string};
-/** `d`: the newest Companion press the preview saw (ms on the relay's clock), null when none is on record. */
-type Sealed={v:1;j:string;w:string;t:string;c:string;a:string;r:number|null;d:number|null;i:number;e:number};
+/**
+ * `d`: the newest Companion press the preview saw (ms on the relay's clock), null when none is on record.
+ * `k`: whether the live service reported press times at all. `b`: the hash of the previewed command.
+ */
+type Sealed={v:1;j:string;w:string;t:string;c:string;a:string;r:number|null;d:number|null;k:boolean;b:string;i:number;e:number};
+/** The relay body a call would send, minus the per-send fields (commandId, serviceRef, ifRevision), hashed canonically. */
+export function commandHash(body:Record<string,unknown>){return sha256(`command\0${canonicalJson(body)}`)}
+export type PreviewSeal={previewRevision:number|null;deckPressAt:number|null;pressDataKnown:boolean;command:string};
 /** A token issued further in the future than this, by this server's clock, is refused. */
 export const MAX_ISSUE_SKEW_MS=30_000;
 
-export function issueConfirmToken(binding:ConfirmBinding,key:Buffer,now:number,previewRevision:number|null,deckPressAt:number|null=null){
+export function issueConfirmToken(binding:ConfirmBinding,key:Buffer,now:number,seal:PreviewSeal){
  const expiresAt=now+CONFIRM_TTL_MS;
- const body:Sealed={v:1,j:randomBytes(16).toString('base64url'),w:binding.workspaceId,t:binding.tool,c:binding.caller,a:binding.args,r:previewRevision,d:deckPressAt,i:now,e:expiresAt};
+ const body:Sealed={v:1,j:randomBytes(16).toString('base64url'),w:binding.workspaceId,t:binding.tool,c:binding.caller,a:binding.args,r:seal.previewRevision,d:seal.deckPressAt,k:seal.pressDataKnown,b:seal.command,i:now,e:expiresAt};
  const iv=randomBytes(12),cipher=createCipheriv('aes-256-gcm',key,iv);cipher.setAAD(Buffer.from(PURPOSE));
  const sealed=Buffer.concat([cipher.update(JSON.stringify(body),'utf8'),cipher.final()]);
  return {token:[VERSION,iv.toString('base64url'),cipher.getAuthTag().toString('base64url'),sealed.toString('base64url')].join('.'),expiresAt};
 }
 
 export type ConfirmRefusal='unreadable'|'workspace'|'tool'|'caller'|'arguments'|'expired'|'future';
-export type ConfirmCheck={ok:true;id:string;expiresAt:number;issuedAt:number;previewRevision:number|null;deckPressAt:number|null}|{ok:false;reason:ConfirmRefusal};
+export type ConfirmCheck={ok:true;id:string;expiresAt:number;issuedAt:number;previewRevision:number|null;deckPressAt:number|null;pressDataKnown:boolean;command:string}|{ok:false;reason:ConfirmRefusal};
 function open(token:string,key:Buffer):Sealed|null{
  const parts=token.split('.');
  if(parts.length!==4||parts[0]!==VERSION)return null;
@@ -76,7 +86,7 @@ function open(token:string,key:Buffer):Sealed|null{
   if(ivBytes.length!==12||tagBytes.length!==16)return null;
   decipher.setAuthTag(tagBytes);
   const value=JSON.parse(Buffer.concat([decipher.update(Buffer.from(body,'base64url')),decipher.final()]).toString('utf8')) as Partial<Sealed>;
-  if(value.v!==1||typeof value.j!=='string'||typeof value.w!=='string'||typeof value.t!=='string'||typeof value.c!=='string'||typeof value.a!=='string'||!Number.isSafeInteger(value.e)||!Number.isSafeInteger(value.i)||(value.r!==null&&!Number.isSafeInteger(value.r))||(value.d!==null&&!Number.isSafeInteger(value.d)))return null;
+  if(value.v!==1||typeof value.j!=='string'||typeof value.w!=='string'||typeof value.t!=='string'||typeof value.c!=='string'||typeof value.a!=='string'||!Number.isSafeInteger(value.e)||!Number.isSafeInteger(value.i)||(value.r!==null&&!Number.isSafeInteger(value.r))||(value.d!==null&&!Number.isSafeInteger(value.d))||typeof value.k!=='boolean'||typeof value.b!=='string')return null;
   return value as Sealed;
  }catch{return null}
 }
@@ -90,7 +100,7 @@ export function checkConfirmToken(token:string,key:Buffer,binding:ConfirmBinding
  if(sealed.a!==binding.args)return {ok:false,reason:'arguments'};
  if(sealed.i>now+MAX_ISSUE_SKEW_MS)return {ok:false,reason:'future'};
  if(now>=sealed.e)return {ok:false,reason:'expired'};
- return {ok:true,id:sealed.j,expiresAt:sealed.e,issuedAt:sealed.i,previewRevision:sealed.r,deckPressAt:sealed.d};
+ return {ok:true,id:sealed.j,expiresAt:sealed.e,issuedAt:sealed.i,previewRevision:sealed.r,deckPressAt:sealed.d,pressDataKnown:sealed.k,command:sealed.b};
 }
 
 /** What one spend records. `id` is the token's random id, hashed before it is stored; `commandId` the call's own, when it gave one. */
@@ -121,7 +131,7 @@ export class MemoryConfirmStore implements ConfirmStore{
 }
 
 type Queryable={query:(sql:string,params:unknown[])=>Promise<{rowCount:number|null;rows?:unknown[]}>};
-/** message: 'missing_table', 'not_available' (the database answered and refused this server, e.g. no permission) or 'unreachable'. */
+/** message: 'missing_table', 'outdated_table' (the first version, without command_id), 'not_available' (the database answered and refused this server, e.g. no permission) or 'unreachable'. */
 export class ConfirmStoreUnavailable extends Error{}
 export class PgConfirmStore implements ConfirmStore{
  constructor(private readonly database:Queryable){}
@@ -140,9 +150,9 @@ export class PgConfirmStore implements ConfirmStore{
    return prior?.command_id===entry.commandId?'retry':'spent';
   }catch(error){
    const code=(error as {code?:unknown})?.code;
-   // 42P01 undefined table, 42703 undefined column (the first version of the table): not set up.
+   // 42P01 undefined table: not set up. 42703 undefined column: the first version of the table.
    // Any other 42xxx or 28xxx: the database answered and refused this server (42501 is no permission).
-   throw new ConfirmStoreUnavailable(code==='42P01'||code==='42703'?'missing_table':typeof code==='string'&&/^(42|28)/.test(code)?'not_available':'unreachable');
+   throw new ConfirmStoreUnavailable(code==='42P01'?'missing_table':code==='42703'?'outdated_table':typeof code==='string'&&/^(42|28)/.test(code)?'not_available':'unreachable');
   }
  }
 }

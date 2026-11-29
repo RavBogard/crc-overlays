@@ -253,5 +253,12 @@ test('through the rehearsal relay: cue log rows show mcp and the commandId, and 
   assert.equal(once.value.outcome,'applied',once.text);assert.equal(twice.value.outcome,'replayed',twice.text);assert.ok(twice.value.confirmation.retry);
   const cuts=((await (await relayFetch('/history')).json()) as {rows:{action:string;commandId:string|null}[]}).rows.filter(row=>row.commandId==='agent-e2e-000004');
   assert.deepEqual(cuts.map(row=>row.action),['cut'],'two identical confirmed calls: one press');
+  assert.match(twice.value.confirmation.retry,/the live service replayed it/);
+  // The confirmed override went with ifRevision; the relay checks a commandId's receipt before any
+  // precondition, so the same commandId with a revision long gone still replays rather than refusing.
+  const stale=await relayFetch('/command',{action:'cut',cue:null,bug:null,logo:null,commandId:'agent-e2e-000004',clientId:null,sequence:null,source:'mcp',serviceRef:null,ifRevision:0});
+  assert.equal(stale.status,200);assert.equal(((await stale.json()) as {outcome:string}).outcome,'replayed');
+  const fresh=await relayFetch('/command',{action:'cut',cue:null,bug:null,logo:null,commandId:'agent-e2e-000005',clientId:null,sequence:null,source:'mcp',serviceRef:null,ifRevision:0});
+  assert.equal(fresh.status,409,'a new commandId with a stale ifRevision is refused');
  }finally{for(const [key,value] of [['RELAY_URL',saved.url],['RELAY_SECRET',saved.secret]] as const){if(value===undefined)delete process.env[key];else process.env[key]=value}}
 });
