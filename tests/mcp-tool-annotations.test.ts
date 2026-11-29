@@ -18,6 +18,8 @@ async function listTools(identity:McpIdentity):Promise<Listed[]>{
 }
 // Live output, publication and the retirements a person must see coming.
 const MUST_BE_DESTRUCTIVE=['show_graphic','take_out','animate_out','clear_now','next_panel','previous_panel','set_scan_card','set_resting_logo','publish_draft','ship_draft','batch_ship','publish_layout','retire_cue','batch_retire','supersede_cue','rollback_draft','delete_page','remove_button','remove_entry','clear_names','seed_deck_from_export','update_branding'];
+// Rewriting stored work in place, with no revision to go back to: the local source row and the deck document.
+const OVERWRITES_IN_PLACE=['update_local_source','import_local_sources','bind_cue','attach_camera_gesture','layout_column'];
 const MUST_BE_OPEN_WORLD=['list_live_setlists','prepare_service_from_setlist','refresh_from_setlist','upload_asset'];
 
 test('every tool has a title and an explicit read-only, destructive and open-world decision',async()=>{
@@ -53,6 +55,7 @@ test('titles are short, sentence case, plain and the same in every workspace',as
 test('the live, publishing and retiring tools are marked destructive, and outside reads open-world',async()=>{
  const tools=new Map((await listTools(CRC)).map(tool=>[tool.name,tool]));
  for(const name of MUST_BE_DESTRUCTIVE){const tool=tools.get(name);assert.ok(tool,name);assert.equal(tool.annotations?.readOnlyHint,false,name);assert.equal(tool.annotations?.destructiveHint,true,name)}
+ for(const name of OVERWRITES_IN_PLACE){const tool=tools.get(name);assert.ok(tool,name);assert.equal(tool.annotations?.readOnlyHint,false,name);assert.equal(tool.annotations?.destructiveHint,true,name)}
  for(const name of MUST_BE_OPEN_WORLD)assert.equal(tools.get(name)?.annotations?.openWorldHint,true,name);
  assert.equal(tools.get('get_live_state')?.annotations?.readOnlyHint,true);
 });
