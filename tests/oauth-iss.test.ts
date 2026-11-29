@@ -86,8 +86,10 @@ test('a forged Host or X-Forwarded-Host does not change the issuer on any redire
    assert.equal(error.searchParams.get('iss'),workspace.primary);
    // The approve and deny posts pass the same-origin check against their own URL, so only the
    // forwarded headers are forged here; the issuer still follows the configured origin.
+   // The pending request was stored on the primary origin, so the flow's issuer is the primary
+   // even though this post arrived on the alternate.
    const approved=location(await authorizePost(post(workspace.alternate,'approve',forgedHeaders)));
-   assert.equal(approved.searchParams.get('iss'),workspace.alternate);
+   assert.equal(approved.searchParams.get('iss'),workspace.primary);
    const denied=location(await authorizePost(post(workspace.primary,'deny',forgedHeaders)));
    assert.equal(denied.searchParams.get('iss'),workspace.primary);
    // A post whose URL names an unconfigured host still names the primary, never the forged host.
@@ -96,3 +98,16 @@ test('a forged Host or X-Forwarded-Host does not change the issuer on any redire
   });
  });
 });
+
+for(const workspace of WORKSPACES)for(const [created,posted] of [[workspace.primary,workspace.alternate],[workspace.alternate,workspace.primary]] as const){
+ test(`${workspace.id}: a flow started at ${created} names ${created} as iss when its consent post arrives at ${posted}`,async()=>{
+  await inWorkspace(workspace,()=>withStubs(created,async()=>{
+   const approved=location(await authorizePost(post(posted,'approve')));
+   assert.equal(approved.searchParams.get('code'),'crc_code_value');
+   assert.equal(approved.searchParams.get('iss'),created);
+   const denied=location(await authorizePost(post(posted,'deny')));
+   assert.equal(denied.searchParams.get('error'),'access_denied');
+   assert.equal(denied.searchParams.get('iss'),created);
+  }));
+ });
+}
