@@ -107,7 +107,8 @@ export class PgLibraryFoldersRepository implements LibraryFoldersRepository{
    const db=await this.db();
    const result=expectedVersion===0
     ?await db.query('INSERT INTO workspace_library_folders(workspace_id,document,version,created_at,updated_at,created_by,updated_by) VALUES($1,$2,1,$3,$3,$4,$4) ON CONFLICT(workspace_id) DO NOTHING RETURNING version,document',[this.workspaceId,document,now,actor])
-    :await db.query('UPDATE workspace_library_folders SET document=$2,version=version+1,updated_at=$4,updated_by=$5 WHERE workspace_id=$1 AND version=$3 RETURNING version,document',[this.workspaceId,document,expectedVersion,now,actor]);
+    // Graphic notes (lib/graphic-notes.ts) live in the same document and are kept as they are.
+    :await db.query('UPDATE workspace_library_folders SET document=$2::jsonb||jsonb_build_object(\'notes\',COALESCE(document->\'notes\',\'{}\'::jsonb)),version=version+1,updated_at=$4,updated_by=$5 WHERE workspace_id=$1 AND version=$3 RETURNING version,document',[this.workspaceId,document,expectedVersion,now,actor]);
    const row=result.rows[0] as Row|undefined;
    if(row)return stored(row);
    throw conflict((await this.get()).version);

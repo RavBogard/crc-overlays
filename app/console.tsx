@@ -12,6 +12,7 @@ import {layoutLabel} from '@/lib/layout-label';
 import {friendlyCueName,searchCues} from '@/lib/cue-search';
 import {openingWords} from '@/lib/cue-opening';
 import GraphicThumbnail from '@/components/graphic-thumbnail';
+import {GraphicNote,useGraphicNotes} from '@/components/graphic-note';
 import {fetchAccessUser} from '@/lib/access-client';
 import {overlayAssetUrl,waitForRenderedOverlayAssets} from '@/lib/overlay-assets';
 import {consoleKeyAction,nextInspected} from '@/lib/console-keys';
@@ -67,7 +68,8 @@ function LiveStage({cues,state,workspace,onReady,children}:{cues:Cue[];state:Rea
    away a graphic mid-animation. Neither stage touches the output; both re-render locally. */
 function OnAirPanel(props:{
  inspectedCue:Cue|null;liveCue:Cue|null;cues:Cue[];state:RealtimeSnapshot|null;workspace:PublicWorkspace|null;chip:ChipState;scanCardOn:boolean;restingLogoResting:boolean;
- onShow:()=>void;onAnimateOut:()=>void;onClear:()=>void;showGuard:ShowGuard;clearGuard:ShowGuard;controlReason:string}){
+ onShow:()=>void;onAnimateOut:()=>void;onClear:()=>void;showGuard:ShowGuard;clearGuard:ShowGuard;controlReason:string;
+ notes:Record<string,string>;saveNote:(graphicId:string,note:string)=>Promise<void>}){
  const{inspectedCue,liveCue,cues,state,workspace,chip,scanCardOn,restingLogoResting,showGuard,clearGuard,controlReason}=props;
  const[previewReady,setPreviewReady]=useState(false),[liveReady,setLiveReady]=useState(false);
  const previewing=Boolean(inspectedCue),liveName=liveCue?friendlyCueName(liveCue.name):'';
@@ -89,6 +91,8 @@ function OnAirPanel(props:{
    <button className="cut" title={clearGuard.title||'Clear also removes the scan card and turns the resting logo off.'} disabled={clearGuard.disabled} onClick={props.onClear}>Clear</button>
   </div>
   {controlReason&&<small className="control-reason">{controlReason}</small>}
+  {/* The note on what is in the Preview window, or else on what is on air. */}
+  {(inspectedCue??liveCue)&&<GraphicNote graphicId={(inspectedCue??liveCue)!.id} note={props.notes[(inspectedCue??liveCue)!.id]||''} save={props.saveNote}/>}
  </aside>;
 }
 
@@ -105,7 +109,7 @@ function ConnectionNotice(){
 }
 
 export default function Console(){
- const[workspace,setWorkspace]=useState<PublicWorkspace|null>(null),[key,setKey]=useState(''),[filter,setFilter]=useState(''),[cues,setCues]=useState<Cue[]>([]),[inspected,setInspected]=useState<string|null>(null),[state,setState]=useState<RealtimeSnapshot|null>(null),[error,setError]=useState(''),[connected,setConnected]=useState(false),[pending,setPending]=useState(false),[role,setRole]=useState<Role|undefined>(undefined),[graceExpired,setGraceExpired]=useState(false),[bugPage,setBugPage]=useState('');const client=useRef(''),sequence=useRef(0),catalogVersion=useRef(''),stateRef=useRef<RealtimeSnapshot|null>(null),connectedRef=useRef(false);
+ const[workspace,setWorkspace]=useState<PublicWorkspace|null>(null),[key,setKey]=useState(''),[filter,setFilter]=useState(''),[cues,setCues]=useState<Cue[]>([]),[inspected,setInspected]=useState<string|null>(null),[state,setState]=useState<RealtimeSnapshot|null>(null),[error,setError]=useState(''),[connected,setConnected]=useState(false),[pending,setPending]=useState(false),[role,setRole]=useState<Role|undefined>(undefined),[graceExpired,setGraceExpired]=useState(false),[bugPage,setBugPage]=useState('');const graphicNotes=useGraphicNotes(key);const client=useRef(''),sequence=useRef(0),catalogVersion=useRef(''),stateRef=useRef<RealtimeSnapshot|null>(null),connectedRef=useRef(false);
  const accept=(s:RealtimeSnapshot)=>setState(prev=>{const next=!prev||s.revision>prev.revision||(s.revision===prev.revision&&s.serverTime>=prev.serverTime)?s:prev;stateRef.current=next;return next});
  useEffect(()=>{client.current=sessionStorage.getItem('crc-controller-id')||crypto.randomUUID();sessionStorage.setItem('crc-controller-id',client.current);sequence.current=Number(sessionStorage.getItem('crc-controller-sequence')||0);setKey(sessionStorage.getItem('crc-control-key')||'');void fetchAccessUser().then(user=>{if(user){setKey('session');setRole(user.role as Role)}}).catch(()=>{});void fetch('/api/workspace').then(r=>r.ok?r.json():null).then(result=>{if(result?.organizationName)setWorkspace(result)}).catch(()=>{})},[]);
  useEffect(()=>{if(!key){connectedRef.current=false;setConnected(false);return}let stopped=false;setCues([]);catalogVersion.current='';setError('');const validCatalog=(next:unknown):next is Cue[]=>Array.isArray(next)&&next.every(c=>c&&typeof c.id==='string'&&typeof c.name==='string'&&typeof c.layout==='string'&&c.texts&&typeof c.texts==='object'&&Array.isArray(c.animations)&&c.duration&&typeof c.duration==='object');const catalogRefresh=new CatalogRefreshCoordinator({getVersion:()=>catalogVersion.current,load:async()=>{const response=await fetch('/api/catalog?include=layouts',{headers:key==='session'?{}:{Authorization:`Bearer ${key}`},cache:'no-store',signal:AbortSignal.timeout(4000)});const body:unknown=await response.json();const version=response.headers.get('X-CRC-Catalog-Version')||'';const envelope=body&&typeof body==='object'&&!Array.isArray(body)?body as {cues?:unknown;layouts?:unknown}:null;const cues=envelope?envelope.cues:body;if(!response.ok||!validCatalog(cues))throw Error('Graphic catalog unavailable: refresh failed.');if(envelope?.layouts&&typeof envelope.layouts==='object'&&!Array.isArray(envelope.layouts))Object.assign(consoleLayouts,envelope.layouts);return {cues,version}},apply:catalog=>{if(!stopped){catalogVersion.current=catalog.version;setCues(catalog.cues)}}});const refreshCatalog=(version:string)=>catalogRefresh.request(version).catch(()=>{if(!stopped)setError('Graphic catalog unavailable: refresh failed.')});void refreshCatalog('initial-http-load');const transport=new BrowserRealtimeTransport({key,role:'control',id:client.current,getCatalogVersion:()=>catalogVersion.current,onSnapshot:(snapshot:RealtimeSnapshot)=>{if(!stopped)accept(snapshot);if(snapshot.catalogVersion!==catalogVersion.current)void refreshCatalog(snapshot.catalogVersion)},onCatalog:refreshCatalog,onPresence:(renderers,serverTime)=>{if(stopped)return;setState(previous=>{if(!previous||serverTime<previous.serverTime)return previous;const next={...previous,renderers,serverTime};stateRef.current=next;return next})},onStatus:status=>{if(stopped)return;if(status==='live'){connectedRef.current=true;setConnected(true);setError(current=>current==='Realtime connection unavailable.'?'':current)}else if(status==='reconnecting'){connectedRef.current=false;setConnected(false);setError('Realtime connection unavailable.')}}});transport.start();return()=>{stopped=true;connectedRef.current=false;transport.stop()}},[key]);
@@ -166,7 +170,7 @@ export default function Console(){
     </div>}
     {filteredCues.length?filteredCues.map(c=>{const name=friendlyCueName(c.name),live=state?.cue===c.id;return <div className={`graphic-row${live?' live':''}${inspected===c.id?' inspected':''}`} data-cue={c.id} key={c.id} role="option" aria-selected={inspected===c.id} tabIndex={-1} onClick={()=>inspect(c.id)}>
      <GraphicThumbnail layout={c.layout} title={name} className="row-thumb"/>
-     <span className="row-name"><strong>{name}</strong><small>{openingWords(c)||layoutLabel(c.layout)}</small></span>
+     <span className="row-name"><strong>{name}{graphicNotes.notes[c.id]&&<span className="note-marker" title={graphicNotes.notes[c.id]} aria-label="Has a note">✎</span>}</strong><small>{openingWords(c)||layoutLabel(c.layout)}</small></span>
      <span className="row-layout">{layoutLabel(c.layout)}{live&&chip!=='disconnected'?` · ${chip==='rendered'?'Rendered':'Requested'}`:''}</span>
      <button className="show" aria-label={`Show ${name} live`} {...showGuard} onClick={event=>{event.stopPropagation();void command('in',c.id).then(()=>clearInspected()).catch(()=>{})}}>Show</button>
     </div>}):<p role="status" className="no-matches">No matching graphics. Try fewer words or another spelling.</p>}
@@ -176,6 +180,7 @@ export default function Console(){
    showGuard={showGuard} clearGuard={{disabled:!connected,title:controlReason||undefined}} controlReason={controlReason}
    onShow={()=>{if(inspectedCue)void command('in',inspectedCue.id).then(()=>clearInspected()).catch(()=>{})}}
    onAnimateOut={()=>void command('clear').catch(()=>{})}
-   onClear={()=>void command('cut').catch(()=>{})}/>
+   onClear={()=>void command('cut').catch(()=>{})}
+   notes={graphicNotes.notes} saveNote={graphicNotes.save}/>
  </div></>}{error&&<p role="alert" className="error">{error}</p>}</main>
 }

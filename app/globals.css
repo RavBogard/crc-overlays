@@ -59,6 +59,19 @@
 .out-actions button{margin:0;padding:12px 8px;text-align:center;font-weight:750}
 .on-air .control-reason{margin:0}
 
+/* Graphic notes (components/graphic-note.tsx): a working reminder, set apart from the controls. */
+.graphic-note{display:grid;gap:7px;padding:10px 11px;border:1px solid #5a5236;border-radius:8px;background:#211f17}
+.graphic-note-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.graphic-note-head strong{color:#dfbf76;font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase}
+.graphic-note button{margin:0;padding:5px 10px;font-size:12px}
+.graphic-note-text{margin:0;color:#f1ead6;font-size:14px;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere}
+.graphic-note-empty{margin:0;color:#a6a089;font-size:13px}
+.graphic-note textarea{width:100%;box-sizing:border-box;min-height:72px;padding:8px 9px;resize:vertical;background:#13120d;color:#f5f1e4;border:1px solid #6b6244;border-radius:6px;font:inherit;font-size:14px;line-height:1.4}
+.graphic-note-actions{display:flex;justify-content:flex-end;gap:7px}
+.graphic-note .graphic-note-save{background:#6b5a28;border-color:#dfbf76;color:#fff8e2}
+.graphic-note-error{margin:0;color:#ff9f8f;font-size:12px}
+.note-marker{margin-left:7px;color:#dfbf76;font-size:13px;font-weight:400}
+
 @media(max-width:1000px){
  .live-layout{grid-template-columns:1fr}
  .on-air{order:-1;position:static}
