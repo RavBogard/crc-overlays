@@ -19,6 +19,8 @@ export type Presentation = {
   translationLetterSpacing?: number;
   titleLetterSpacing?: number;
   hebrewFontFamily?: "noto-sans" | "david-libre" | "frank-ruhl-libre";
+  /** Size a serif Hebrew font to match Noto Sans Hebrew. Set on new graphics and whenever the font is chosen. */
+  hebrewFontMatch?: boolean;
   verticalAlignment?: "top" | "center" | "bottom";
   bottomLayout?: "columns" | "stacked";
   /** Lower third, side by side: the transliteration column's share of the two columns, 20-80%. */

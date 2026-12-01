@@ -1011,6 +1011,10 @@
              "frank-ruhl-libre"
             ]
            },
+           "hebrewFontMatch": {
+            "description": "Size a serif Hebrew font (David Libre, Frank Ruhl Libre) to match Noto Sans Hebrew, so changing the font keeps the layout. New graphics have it on; set it true when changing the font of an older graphic.",
+            "type": "boolean"
+           },
            "bottomLayout": {
             "type": "string",
             "enum": [
@@ -1275,6 +1279,10 @@
              "david-libre",
              "frank-ruhl-libre"
             ]
+           },
+           "hebrewFontMatch": {
+            "description": "Size a serif Hebrew font (David Libre, Frank Ruhl Libre) to match Noto Sans Hebrew, so changing the font keeps the layout. New graphics have it on; set it true when changing the font of an older graphic.",
+            "type": "boolean"
            },
            "bottomLayout": {
             "type": "string",
@@ -1553,6 +1561,10 @@
              "david-libre",
              "frank-ruhl-libre"
             ]
+           },
+           "hebrewFontMatch": {
+            "description": "Size a serif Hebrew font (David Libre, Frank Ruhl Libre) to match Noto Sans Hebrew, so changing the font keeps the layout. New graphics have it on; set it true when changing the font of an older graphic.",
+            "type": "boolean"
            },
            "bottomLayout": {
             "type": "string",
@@ -2471,6 +2483,10 @@
         "frank-ruhl-libre"
        ]
       },
+      "hebrewFontMatch": {
+       "description": "Size a serif Hebrew font (David Libre, Frank Ruhl Libre) to match Noto Sans Hebrew, so changing the font keeps the layout. New graphics have it on; set it true when changing the font of an older graphic.",
+       "type": "boolean"
+      },
       "bottomLayout": {
        "type": "string",
        "enum": [
@@ -3324,6 +3340,10 @@
         "david-libre",
         "frank-ruhl-libre"
        ]
+      },
+      "hebrewFontMatch": {
+       "description": "Size a serif Hebrew font (David Libre, Frank Ruhl Libre) to match Noto Sans Hebrew, so changing the font keeps the layout. New graphics have it on; set it true when changing the font of an older graphic.",
+       "type": "boolean"
       },
       "bottomLayout": {
        "type": "string",
@@ -7987,6 +8007,10 @@
         "frank-ruhl-libre"
        ]
       },
+      "hebrewFontMatch": {
+       "description": "Size a serif Hebrew font (David Libre, Frank Ruhl Libre) to match Noto Sans Hebrew, so changing the font keeps the layout. New graphics have it on; set it true when changing the font of an older graphic.",
+       "type": "boolean"
+      },
       "bottomLayout": {
        "type": "string",
        "enum": [
@@ -11634,6 +11658,10 @@
           "david-libre",
           "frank-ruhl-libre"
          ]
+        },
+        "hebrewFontMatch": {
+         "description": "Size a serif Hebrew font (David Libre, Frank Ruhl Libre) to match Noto Sans Hebrew, so changing the font keeps the layout. New graphics have it on; set it true when changing the font of an older graphic.",
+         "type": "boolean"
         },
         "bottomLayout": {
          "type": "string",

@@ -48,7 +48,8 @@ const invalid=(message:string)=>new AuthoringError('invalid_input',message);
 const isRecord=(value:unknown):value is Record<string,unknown>=>Boolean(value)&&typeof value==='object'&&!Array.isArray(value);
 const oneOf=<T extends string>(value:unknown,allowed:readonly T[],field:string):T=>{if(typeof value!=='string'||!allowed.includes(value as T))throw invalid(`${field} must be ${allowed.join(', ')}`);return value as T};
 export const withNewOverlayPresentationDefaults=(presentation:Presentation):Presentation=>({...NEW_OVERLAY_PRESENTATION_DEFAULTS,...presentation});
-const CREATION_PRESENTATION_FIELDS=Object.keys(NEW_OVERLAY_PRESENTATION_DEFAULTS) as Array<keyof typeof NEW_OVERLAY_PRESENTATION_DEFAULTS>;
+// hebrewFontMatch is not a house default: every new graphic has it.
+const CREATION_PRESENTATION_FIELDS=(Object.keys(NEW_OVERLAY_PRESENTATION_DEFAULTS) as Array<keyof typeof NEW_OVERLAY_PRESENTATION_DEFAULTS>).filter((field):field is Exclude<typeof field,'hebrewFontMatch'>=>field!=='hebrewFontMatch');
 function applyCreationPresentationDefaults(presentation:Presentation,defaults:AuthoringDefaults,applied:string[]):Presentation{
  const next={...presentation};
  for(const field of CREATION_PRESENTATION_FIELDS){
