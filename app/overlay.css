@@ -363,3 +363,9 @@ only its translation is a single channel and takes the full block, as any single
    taller one, and text shorter than the 84px floor moves within the body. */
 .overlay[data-vertical-alignment="center"].bottom .bottom-body{align-items:center;align-content:center}
 .overlay[data-vertical-alignment="bottom"].bottom .bottom-body{align-items:end;align-content:end}
+
+/* Centered title (presentation.centerTitle, only with centered text). Each title centres in its own
+   box: beside a lower third's Hebrew accent title that box already stops short of it, and the side
+   panels stack the accent under the title, so it centres too. */
+.overlay[data-title-alignment="center"] .title:not(.title-accent){justify-content:center;text-align:center}
+.overlay[data-title-alignment="center"].left .title-accent,.overlay[data-title-alignment="center"].right .title-accent{justify-content:center;text-align:center}

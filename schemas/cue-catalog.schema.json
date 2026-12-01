@@ -54,6 +54,7 @@
           "keepHyphenatedWords": { "type": "boolean" },
           "largePrint": { "type": "boolean" },
           "alignment": { "enum": ["start", "center"] },
+          "centerTitle": { "type": "boolean" },
           "lineSpacing": { "enum": ["compact", "spacious"] },
           "latinLineBreaks": { "enum": ["preserve", "paragraphs", "phrases"] },
           "imageAssetId": { "type": "string", "pattern": "^asset_[a-f0-9]{64}$" }

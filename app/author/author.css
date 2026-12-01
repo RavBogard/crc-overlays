@@ -400,6 +400,8 @@
 .appearance-controls button { min-width: 0; padding: 7px 5px; background: transparent; font-size: 10px; }
 .appearance-controls button.active { border-color: #609985; background: #27483f; color: #c8eee1; }
 .appearance-controls .control-note { margin: 5px 0 0; color: var(--quiet); font-size: 9px; line-height: 1.4; }
+.appearance-controls .alignment-title-toggle { display: flex; align-items: center; gap: 7px; margin-top: 9px; color: #b5c9c1; font-size: 12px; cursor: pointer; }
+.appearance-controls .alignment-title-toggle input { width: auto; margin: 0; }
 .artwork-picker { margin-top: 14px; padding-top: 13px; border-top: 1px solid var(--line); }
 .artwork-heading > span { display: grid; gap: 3px; }
 .artwork-heading strong { color: #d5e2de; font-size: 11px; }

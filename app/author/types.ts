@@ -27,6 +27,8 @@ export type Presentation = {
   keepHyphenatedWords?: boolean;
   largePrint?: boolean;
   alignment?: "start" | "center";
+  /** With centered alignment, also center the title (and Hebrew accent title). */
+  centerTitle?: boolean;
   lineSpacing?: "compact" | "spacious";
   latinLineBreaks?: "preserve" | "paragraphs" | "phrases";
   imageAssetId?: string;
