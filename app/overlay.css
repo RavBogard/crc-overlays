@@ -359,6 +359,10 @@ only its translation is a single channel and takes the full block, as any single
 .bottom .bottom-body[data-layout="stacked"] .prayer{grid-column:1;text-align:left}
 .bottom .bottom-body[data-layout="stacked"] .hebrew{text-align:right}
 .bottom .bottom-body[data-layout="stacked"] .translation:not(.single-channel){font-size:35px;line-height:1.24}
+/* Vertical alignment in a lower third: the shorter column sits at the top, middle or bottom of the
+   taller one, and text shorter than the 84px floor moves within the body. */
+.overlay[data-vertical-alignment="center"].bottom .bottom-body{align-items:center;align-content:center}
+.overlay[data-vertical-alignment="bottom"].bottom .bottom-body{align-items:end;align-content:end}
 
 /* Centered title (presentation.centerTitle, only with centered text). Each title centres in its own
    box: beside a lower third's Hebrew accent title that box already stops short of it, and the side
