@@ -53,12 +53,12 @@ export function TypographyControls({ presentation, sidePanel = false, change }: 
       <label className="typography-checkbox"><input type="checkbox" checked={presentation.keepHyphenatedWords === true} onChange={(event) => set("keepHyphenatedWords", event.target.checked)} /> Keep hyphenated words together</label>
     </fieldset>
     <fieldset><legend>Hebrew appearance</legend>
-      <label>Hebrew font<select value={presentation.hebrewFontFamily || ""} onChange={(event) => set("hebrewFontFamily", event.target.value)}>
+      <label>Hebrew font<select value={presentation.hebrewFontFamily || ""} onChange={(event) => { const next = { ...presentation }; if (event.target.value) { next.hebrewFontFamily = event.target.value as NonNullable<Presentation["hebrewFontFamily"]>; next.hebrewFontMatch = true; } else delete next.hebrewFontFamily; change(next); }}>
         <option value="">Template default</option><option value="noto-sans">Noto Sans Hebrew</option><option value="david-libre">David Libre — serif</option><option value="frank-ruhl-libre">Frank Ruhl Libre — serif</option>
       </select></label>
       {sidePanel && <label className="typography-checkbox"><input type="checkbox" checked={presentation.legacyTitleWatermark === true} onChange={(event) => set("legacyTitleWatermark", event.target.checked)} /> Faint Hebrew watermark behind title</label>}
       {sidePanel && <><p className="control-note">Uses the Hebrew accent title without vowels. The saved wording stays intact.</p>
-      <button type="button" onClick={() => change({ ...presentation, hebrewFontFamily: "david-libre", verticalAlignment: "top", legacyTitleWatermark: true })}>Apply classic panel style</button></>}
+      <button type="button" onClick={() => change({ ...presentation, hebrewFontFamily: "david-libre", hebrewFontMatch: true, verticalAlignment: "top", legacyTitleWatermark: true })}>Apply classic panel style</button></>}
     </fieldset>
     <details><summary>Individual text settings</summary>
       <p className="control-note">Blank values follow the template. These controls override shared line spacing for each text role.</p>

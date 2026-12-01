@@ -49,6 +49,7 @@
           "translationLetterSpacing": { "type": "number", "minimum": -2, "maximum": 8 },
           "titleLetterSpacing": { "type": "number", "minimum": -2, "maximum": 8 },
           "hebrewFontFamily": { "enum": ["noto-sans", "david-libre", "frank-ruhl-libre"] },
+          "hebrewFontMatch": { "type": "boolean" },
           "verticalAlignment": { "enum": ["top", "center", "bottom"] },
           "legacyTitleWatermark": { "type": "boolean" },
           "keepHyphenatedWords": { "type": "boolean" },

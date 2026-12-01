@@ -3,7 +3,8 @@ import type {Draft, Presentation, AuthoringCue} from './authoring-model';
 import {NEW_OVERLAY_PRESENTATION_DEFAULTS} from './overlay-presentation-defaults';
 
 /** The approved rollout is deliberately narrower than all presentation settings. */
-export const ROLLOUT_SETTINGS = NEW_OVERLAY_PRESENTATION_DEFAULTS satisfies Presentation;
+// hebrewFontMatch is for new graphics only: existing ones keep the Hebrew size they were set with.
+export const ROLLOUT_SETTINGS = Object.fromEntries(Object.entries(NEW_OVERLAY_PRESENTATION_DEFAULTS).filter(([key]) => key !== 'hebrewFontMatch')) as Omit<typeof NEW_OVERLAY_PRESENTATION_DEFAULTS, 'hebrewFontMatch'> satisfies Presentation;
 
 export function stableDigest(value: unknown): string {
   const ordered = (item: unknown): unknown => Array.isArray(item) ? item.map(ordered)

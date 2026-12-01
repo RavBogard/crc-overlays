@@ -166,7 +166,7 @@ test('new-overlay presentation defaults cover editor, preview, custom, source se
  assert.deepEqual(preview.output.cue.presentation,NEW_OVERLAY_PRESENTATION_DEFAULTS);
  const explicit=await call('create_draft',{...custom,presentation:{verticalAlignment:'bottom',legacyTitleWatermark:false,keepHyphenatedWords:false,hebrewFontFamily:'david-libre'}});
  assert.equal(explicit.isError,false,explicit.text);
- assert.deepEqual(explicit.output.draft.presentation,{verticalAlignment:'bottom',legacyTitleWatermark:false,keepHyphenatedWords:false,hebrewFontFamily:'david-libre'});
+ assert.deepEqual(explicit.output.draft.presentation,{verticalAlignment:'bottom',legacyTitleWatermark:false,keepHyphenatedWords:false,hebrewFontFamily:'david-libre',hebrewFontMatch:true});
  const guided=await call('compose_custom_draft',{templateId:'speaker',values:{name:'Rabbi Miriam Cohen',role:'Guest speaker'},presentation:{keepHyphenatedWords:false}});
  assert.equal(guided.isError,false,guided.text);
  assert.deepEqual(guided.output.draft.presentation,{...NEW_OVERLAY_PRESENTATION_DEFAULTS,keepHyphenatedWords:false});
@@ -180,7 +180,7 @@ test('new-overlay presentation defaults cover editor, preview, custom, source se
  await call('update_authoring_defaults',{expectedVersion:0,verticalAlignment:'center',legacyTitleWatermark:false,keepHyphenatedWords:false,hebrewFontFamily:'frank-ruhl-libre'});
  const house=await call('create_draft',{...custom,name:'House choice'});
  assert.equal(house.isError,false,house.text);
- assert.deepEqual(house.output.draft.presentation,{verticalAlignment:'center',legacyTitleWatermark:false,keepHyphenatedWords:false,hebrewFontFamily:'frank-ruhl-libre'});
+ assert.deepEqual(house.output.draft.presentation,{verticalAlignment:'center',legacyTitleWatermark:false,keepHyphenatedWords:false,hebrewFontFamily:'frank-ruhl-libre',hebrewFontMatch:true});
  const opted=await call('create_draft',{...custom,name:'Standard choice',applyDefaults:false});
  assert.deepEqual(opted.output.draft.presentation,NEW_OVERLAY_PRESENTATION_DEFAULTS);
 });
