@@ -33,7 +33,8 @@ export type Presentation = {
   latinLineBreaks?: "preserve" | "paragraphs" | "phrases";
   imageAssetId?: string;
 };
-export type SourceGroup = { sourceId: string; blockIds: string[] };
+/** `arrangement`: a group's own Together / In blocks when a panel shows each group separately. */
+export type SourceGroup = { sourceId: string; blockIds: string[]; arrangement?: TextArrangement };
 /** C6: which text layers a graphic shows, and how they sit on the slide. */
 export type TextLayer = "he" | "tr" | "en";
 export type TextArrangement = "together" | "blocks";

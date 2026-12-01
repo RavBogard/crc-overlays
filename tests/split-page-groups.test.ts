@@ -46,6 +46,23 @@ test("show groups separately changes panel rows in both language arrangements", 
   assert.throws(() => parseContent({ ...baseContent, includeTranslation: true, layers: ["he", "tr", "en"], preserveGroups: true, hebrewGroups: [page("a")[0], page("b", "c", "d")[0]], transliterationGroups: [page("a")[0], page("b", "c", "d")[0]] }, [source]), (error) => (error as AuthoringError).code === "group_splits_translation");
 });
 
+test("each group shown separately can set its own arrangement", () => {
+  const passageGroups = [page("a", "b")[0], page("c", "d")[0]];
+  const baseContent: BilingualContent = { mode: "bilingual", hebrewGroups: passageGroups, transliterationGroups: structuredClone(passageGroups), layers: ["he", "tr"], preserveGroups: true };
+  const rows = (content: BilingualContent) => buildCue({ ...draft, content, sourcePin: sourcePinFor(content, [source]) }).contentRows!;
+  const shape = (content: BilingualContent) => rows(content).map((row) => [Boolean(row.he), Boolean(row.tr)]);
+  // The first group in blocks, the second following the graphic (Together).
+  const mixed: BilingualContent = { ...baseContent, hebrewGroups: [{ ...passageGroups[0], arrangement: "blocks" }, passageGroups[1]] };
+  assert.deepEqual(shape(mixed), [[true, false], [false, true], [true, true]]);
+  // And the other way round: the graphic in blocks, the second group Together.
+  const reversed: BilingualContent = { ...baseContent, arrangement: "blocks", hebrewGroups: [passageGroups[0], { ...passageGroups[1], arrangement: "together" }] };
+  assert.deepEqual(shape(reversed), [[true, false], [false, true], [true, true]]);
+  // A group's arrangement is stored as given, refused when invalid, and ignored without preserveGroups.
+  assert.equal((parseContent(mixed, [source]) as BilingualContent).hebrewGroups[0].arrangement, "blocks");
+  assert.throws(() => parseContent({ ...mixed, hebrewGroups: [{ ...passageGroups[0], arrangement: "sideways" as never }, passageGroups[1]] }, [source]), (error) => (error as AuthoringError).code === "invalid_input");
+  assert.equal(rows({ ...mixed, preserveGroups: undefined }).length, 4, "without groups shown separately the graphic's arrangement applies");
+});
+
 test("explicit split preserves groups, local variants, metadata, and retry plan identity", async () => {
   const repo = new MemoryAuthoringRepository();
   await repo.insertDraft(structuredClone(draft));
