@@ -110,6 +110,30 @@ function fitBottomBody(box:HTMLElement,cue:Cue){
 /** Place the lower third's Hebrew title so its ink - letters and every vowel above or below them -
  * sits inside the title strip, centred; a title whose ink is taller than the strip steps down in
  * size until it fits. Measured from the glyphs themselves, since a line box does not contain nikkud. */
+/** A centered title centres on the text under it, not on its own box, which starts at the text's left
+ * edge but stops short of whatever shares its strip: the Hebrew accent title in a lower third, the
+ * logo on a side panel (whose accent title, stacked under the title, moves with it). The titles get
+ * the widest box centred on the text that clears that; a title too long for it keeps its own box,
+ * centred there, rather than overlap. Layout units throughout, so a scaled preview measures the
+ * same as the output. */
+function centerTitleOnText(box:HTMLElement,layout:string){
+ const title=box.querySelector<HTMLElement>('.title:not(.title-accent)'),accent=box.querySelector<HTMLElement>('.title-accent');
+ const titles=[title,layout==='bottom'?null:accent].filter((element):element is HTMLElement=>Boolean(element)&&getComputedStyle(element!).display!=='none');
+ for(const element of titles){element.style.left='';element.style.right='';element.style.width=''}
+ if(box.dataset.titleAlignment!=='center'||!title||!titles.length)return;
+ const text=layout==='bottom'?box.querySelector<HTMLElement>('.bottom-body'):box.querySelector<HTMLElement>('.panel-rows')??box.querySelector<HTMLElement>('.prayer');
+ if(!text)return;
+ const natural=(element:HTMLElement)=>{const own=element.style.width;element.style.width='max-content';const width=element.offsetWidth;element.style.width=own;return width};
+ const centre=text.offsetLeft+text.offsetWidth/2;
+ // The left edge of what the titles must clear. The accent sits at the right end of its box.
+ const logo=box.querySelector<HTMLElement>('.logo');
+ const obstacle=layout==='bottom'
+  ?accent&&getComputedStyle(accent).display!=='none'?accent.offsetLeft+accent.offsetWidth-Math.min(accent.offsetWidth,natural(accent)):null
+  :logo&&getComputedStyle(logo).display!=='none'&&logo.offsetLeft>centre?logo.offsetLeft:null;
+ const half=Math.min(text.offsetWidth/2,obstacle===null?Infinity:obstacle-24-centre,centre-Math.min(...titles.map(element=>element.offsetLeft)));
+ if(half<=0||titles.some(element=>natural(element)>half*2))return;
+ for(const element of titles){element.style.left=`${Math.round(centre-half)}px`;element.style.right='auto';element.style.width=`${Math.round(half*2)}px`}
+}
 function fitBottomAccentTitle(box:HTMLElement){
  const title=box.querySelector<HTMLElement>('.title-accent'),strip=box.querySelector<HTMLElement>('.titlebar:not(.titlegrad)');
  if(!title||!strip||typeof document==='undefined')return;
@@ -250,10 +274,10 @@ if(c.texts.textTitle)add('title',c.texts.textTitle,'textTitle');if(c.texts.accen
  const chrome=['baseMain','baseTitle','baseTitleGrad','accentLineBottom','Image',...held];
  for(const name of chrome){const existing=retained.querySelector<HTMLElement>(`[data-element="${name}"]`),replacement=box.querySelector<HTMLElement>(`[data-element="${name}"]`);if(existing&&replacement){/* The same artwork stays as it is: reassigning its src would reload it mid-change. */if(existing instanceof HTMLImageElement&&replacement instanceof HTMLImageElement&&existing.src!==replacement.src)existing.src=replacement.src;replacement.replaceWith(existing)}}
  retained.className=box.className;retained.style.cssText=box.style.cssText;for(const key of Object.keys(retained.dataset))delete retained.dataset[key];Object.assign(retained.dataset,box.dataset);retained.replaceChildren(...Array.from(box.childNodes));box=retained;
- }else this.root.replaceChildren(box);if(c.presentation){const styles=presentationTextStyles(c.presentation);box.querySelectorAll<HTMLElement>('.prayer').forEach(element=>{if(styles.textAlign)element.style.textAlign=styles.textAlign;if(styles.lineHeight)element.style.lineHeight=styles.lineHeight});applyPresentationTypography(box,c.presentation)}this.applyFit(box,c);return box}
+ }else this.root.replaceChildren(box);if(c.presentation){const styles=presentationTextStyles(c.presentation);box.querySelectorAll<HTMLElement>('.prayer').forEach(element=>{if(styles.textAlign)element.style.textAlign=styles.textAlign;/* A side panel's lone channel is a flex box: text-align centres only wrapped lines, so a short line needs the box to centre it. */if(styles.textAlign==='center'&&!c.layoutRef&&(c.layout==='left'||c.layout==='right')&&element.classList.contains('single-channel'))element.style.justifyContent='center';if(styles.lineHeight)element.style.lineHeight=styles.lineHeight});applyPresentationTypography(box,c.presentation)}this.applyFit(box,c);return box}
  // Idempotent: safe to call again once fonts and artwork have settled, and every call
  // measures from the same baseline, so the final sizes never depend on the call count.
- applyFit(box:HTMLElement,cue:Cue):void{box.querySelectorAll<HTMLElement>('.prayer').forEach(el=>{el.style.top='';el.style.bottom=''});if(cue.layout==='bottom')box.querySelectorAll<HTMLElement>('.title-accent').forEach(el=>{el.style.top='';el.style.bottom='';el.style.height='';el.style.lineHeight=''});resetFitBaseline(box,cue);if((cue.layout==='left'||cue.layout==='right')&&!usesPanelRows(cue))fitPanelCopy(box,cue);if(cue.layout==='bottom'){fitBottomBody(box,cue);fitBottomAccentTitle(box)}const card=resolveCueLayout(cue,this.options.layouts)?.card;if(card)CARD_FIT[card.fit.strategy](box,card,cue);if(usesPanelRows(cue))fitPanelRows(box,cue);fitChannelOrder(box,cue);keepWatermarkClearOfLogo(box);fitSideTitles(box,cue)}
+ applyFit(box:HTMLElement,cue:Cue):void{box.querySelectorAll<HTMLElement>('.prayer').forEach(el=>{el.style.top='';el.style.bottom=''});if(cue.layout==='bottom')box.querySelectorAll<HTMLElement>('.title-accent').forEach(el=>{el.style.top='';el.style.bottom='';el.style.height='';el.style.lineHeight=''});resetFitBaseline(box,cue);if((cue.layout==='left'||cue.layout==='right')&&!usesPanelRows(cue))fitPanelCopy(box,cue);if(cue.layout==='bottom'){fitBottomBody(box,cue);fitBottomAccentTitle(box)}const card=resolveCueLayout(cue,this.options.layouts)?.card;if(card)CARD_FIT[card.fit.strategy](box,card,cue);if(usesPanelRows(cue))fitPanelRows(box,cue);fitChannelOrder(box,cue);keepWatermarkClearOfLogo(box);fitSideTitles(box,cue);if(!cue.layoutRef&&(cue.layout==='bottom'||cue.layout==='left'||cue.layout==='right'))centerTitleOnText(box,cue.layout)}
  // Artwork that fails or times out falls back to the congregation branding logo so the
  // text cue still goes to air; font and layout failures still surface to the caller.
  async settleAssets(box:HTMLElement,imageAssetUrl?:string){const wait=this.options.waitForAssets??waitForRenderedOverlayAssets;try{await wait(box);return}catch(error){const logo=box.querySelector<HTMLImageElement>('img.logo');if(!imageAssetUrl||!logo||logo.src===this.branding.logo||(logo.complete&&Boolean(logo.naturalWidth)))throw error;logo.src=this.branding.logo;await wait(box)}}
