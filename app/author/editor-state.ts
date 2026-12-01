@@ -176,12 +176,17 @@ export function formFromDraft(draft: Draft): DraftForm {
 }
 
 export function editableFromForm(form: DraftForm) {
-  const groups = form.groups.filter((group) => group.blockIds.length);
+  // A group's own arrangement means something only while groups are shown separately, and it is
+  // kept on the Hebrew groups alone.
+  const groups = form.groups.filter((group) => group.blockIds.length).map((group) => ({ sourceId: group.sourceId, blockIds: group.blockIds }));
+  const hebrewGroups = form.mode === "bilingual" && form.preserveGroups
+    ? form.groups.filter((group) => group.blockIds.length).map((group) => ({ ...group, blockIds: [...group.blockIds] }))
+    : groups;
   const content =
     form.mode === "bilingual"
       ? withWordingEdits(form, {
           mode: "bilingual" as const,
-          hebrewGroups: groups,
+          hebrewGroups,
           transliterationGroups: structuredClone(groups),
           ...layerContentFields(form),
           ...(form.preserveGroups ? { preserveGroups: true as const } : {}),

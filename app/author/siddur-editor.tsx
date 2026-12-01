@@ -14,6 +14,7 @@ import type {
   SourceEnglishRole,
   SourceFacet,
   SourceSummary,
+  TextArrangement,
   TextLayer,
 } from "./types";
 import { EditorCard } from "./editor-card";
@@ -120,6 +121,7 @@ export function SiddurEditor(props: SiddurEditorProps) {
         {groupsVisible && <><p>Put passages in groups within one graphic. Together and In blocks arrange languages. Create slides from groups makes a separate graphic for each populated group.</p>
           <div className="panel-tabs">{props.form.groups.map((group, index) => <button key={`${group.sourceId}-${index}`} className={props.activeGroup === index ? "active" : ""} onClick={() => props.setActiveGroup(index)}>Group {index + 1}<small>{group.blockIds.length} passages</small></button>)}<button onClick={props.addPanel}>+ Add group</button></div>
           {props.form.mode === "bilingual" && <label className="grouping-preserve"><input type="checkbox" checked={Boolean(props.form.preserveGroups)} disabled={props.form.layout !== "left" && props.form.layout !== "right"} onChange={(event) => props.changeForm({ preserveGroups: event.target.checked })} /> Show each group separately within this graphic <small>{props.form.layout === "left" || props.form.layout === "right" ? "Keeps each group's passages together in the chosen language arrangement." : "Available on a left or right panel."}</small></label>}
+          {props.form.mode === "bilingual" && props.form.preserveGroups && (props.form.layout === "left" || props.form.layout === "right") && props.form.layers.length > 1 && props.form.groups[props.activeGroup] && <GroupArrangement form={props.form} activeGroup={props.activeGroup} changeForm={props.changeForm} />}
           {props.form.groups.length > 1 && <div className="grouping-actions"><button type="button" className="remove-panel" onClick={props.removePanel}>Remove group {props.activeGroup + 1}</button><button type="button" className="primary-button" disabled={!canCreateSlides || Boolean(props.busy)} onClick={props.createSlidesFromGroups}>{props.busy === "make-group-set" ? <LoaderCircle className="spin" size={15} /> : <FilePlus2 size={15} />} Create slides from groups</button></div>}
         </>}
       </section>
@@ -168,6 +170,24 @@ type SiddurShelfProps = {
  * stays lit rather than raising an error. Translation is offered where the siddur actually carries authorized English for these
  * passages, which today is rare, and it needs the room of a left or right panel.
  */
+/** While groups are shown separately, the selected group can set its own Together / In blocks;
+ * "Same as graphic" follows the graphic's choice below. */
+function GroupArrangement(props: { form: DraftForm; activeGroup: number; changeForm: (patch: Partial<DraftForm>) => void }) {
+  const own = props.form.groups[props.activeGroup]?.arrangement;
+  const choose = (arrangement: TextArrangement | undefined) => props.changeForm({ groups: props.form.groups.map((group, index) => {
+    if (index !== props.activeGroup) return group;
+    const next = { ...group };
+    if (arrangement) next.arrangement = arrangement; else delete next.arrangement;
+    return next;
+  }) });
+  const graphic = props.form.arrangement === "blocks" ? "In blocks" : "Together";
+  return <div className="group-arrangement" role="group" aria-label={`Group ${props.activeGroup + 1} arrangement`}>
+    <span>Group {props.activeGroup + 1}</span>
+    {([[undefined, `Same as graphic (${graphic})`], ["together", "Together"], ["blocks", "In blocks"]] as const).map(([value, label]) =>
+      <button key={label} type="button" className={own === value ? "chip on" : "chip"} aria-pressed={own === value} onClick={() => choose(value)}>{label}</button>)}
+  </div>;
+}
+
 function TextLayerControls(props: { form: DraftForm; source: Source; changeForm: (patch: Partial<DraftForm>) => void; fitErrors: string[] }) {
   const panel = props.form.layout === "left" || props.form.layout === "right";
   const hasEnglish = props.source.blocks.some((block) => block.kind === "translation-en");

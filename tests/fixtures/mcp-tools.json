@@ -2693,6 +2693,14 @@
                "minLength": 1,
                "maxLength": 220
               }
+             },
+             "arrangement": {
+              "description": "This group's own arrangement on a side panel that shows each group separately (preserveGroups); absent, the group follows the graphic's arrangement. Set it on hebrewGroups.",
+              "type": "string",
+              "enum": [
+               "together",
+               "blocks"
+              ]
              }
             },
             "required": [
@@ -2723,6 +2731,14 @@
                "minLength": 1,
                "maxLength": 220
               }
+             },
+             "arrangement": {
+              "description": "This group's own arrangement on a side panel that shows each group separately (preserveGroups); absent, the group follows the graphic's arrangement. Set it on hebrewGroups.",
+              "type": "string",
+              "enum": [
+               "together",
+               "blocks"
+              ]
              }
             },
             "required": [
@@ -2917,6 +2933,14 @@
                  "minLength": 1,
                  "maxLength": 220
                 }
+               },
+               "arrangement": {
+                "description": "This group's own arrangement on a side panel that shows each group separately (preserveGroups); absent, the group follows the graphic's arrangement. Set it on hebrewGroups.",
+                "type": "string",
+                "enum": [
+                 "together",
+                 "blocks"
+                ]
                }
               },
               "required": [
@@ -2947,6 +2971,14 @@
                  "minLength": 1,
                  "maxLength": 220
                 }
+               },
+               "arrangement": {
+                "description": "This group's own arrangement on a side panel that shows each group separately (preserveGroups); absent, the group follows the graphic's arrangement. Set it on hebrewGroups.",
+                "type": "string",
+                "enum": [
+                 "together",
+                 "blocks"
+                ]
                }
               },
               "required": [
@@ -7323,6 +7355,14 @@
                "minLength": 1,
                "maxLength": 220
               }
+             },
+             "arrangement": {
+              "description": "This group's own arrangement on a side panel that shows each group separately (preserveGroups); absent, the group follows the graphic's arrangement. Set it on hebrewGroups.",
+              "type": "string",
+              "enum": [
+               "together",
+               "blocks"
+              ]
              }
             },
             "required": [
@@ -7353,6 +7393,14 @@
                "minLength": 1,
                "maxLength": 220
               }
+             },
+             "arrangement": {
+              "description": "This group's own arrangement on a side panel that shows each group separately (preserveGroups); absent, the group follows the graphic's arrangement. Set it on hebrewGroups.",
+              "type": "string",
+              "enum": [
+               "together",
+               "blocks"
+              ]
              }
             },
             "required": [
@@ -7547,6 +7595,14 @@
                  "minLength": 1,
                  "maxLength": 220
                 }
+               },
+               "arrangement": {
+                "description": "This group's own arrangement on a side panel that shows each group separately (preserveGroups); absent, the group follows the graphic's arrangement. Set it on hebrewGroups.",
+                "type": "string",
+                "enum": [
+                 "together",
+                 "blocks"
+                ]
                }
               },
               "required": [
@@ -7577,6 +7633,14 @@
                  "minLength": 1,
                  "maxLength": 220
                 }
+               },
+               "arrangement": {
+                "description": "This group's own arrangement on a side panel that shows each group separately (preserveGroups); absent, the group follows the graphic's arrangement. Set it on hebrewGroups.",
+                "type": "string",
+                "enum": [
+                 "together",
+                 "blocks"
+                ]
                }
               },
               "required": [
@@ -10939,6 +11003,14 @@
                  "minLength": 1,
                  "maxLength": 220
                 }
+               },
+               "arrangement": {
+                "description": "This group's own arrangement on a side panel that shows each group separately (preserveGroups); absent, the group follows the graphic's arrangement. Set it on hebrewGroups.",
+                "type": "string",
+                "enum": [
+                 "together",
+                 "blocks"
+                ]
                }
               },
               "required": [
@@ -10969,6 +11041,14 @@
                  "minLength": 1,
                  "maxLength": 220
                 }
+               },
+               "arrangement": {
+                "description": "This group's own arrangement on a side panel that shows each group separately (preserveGroups); absent, the group follows the graphic's arrangement. Set it on hebrewGroups.",
+                "type": "string",
+                "enum": [
+                 "together",
+                 "blocks"
+                ]
                }
               },
               "required": [
@@ -11163,6 +11243,14 @@
                    "minLength": 1,
                    "maxLength": 220
                   }
+                 },
+                 "arrangement": {
+                  "description": "This group's own arrangement on a side panel that shows each group separately (preserveGroups); absent, the group follows the graphic's arrangement. Set it on hebrewGroups.",
+                  "type": "string",
+                  "enum": [
+                   "together",
+                   "blocks"
+                  ]
                  }
                 },
                 "required": [
@@ -11193,6 +11281,14 @@
                    "minLength": 1,
                    "maxLength": 220
                   }
+                 },
+                 "arrangement": {
+                  "description": "This group's own arrangement on a side panel that shows each group separately (preserveGroups); absent, the group follows the graphic's arrangement. Set it on hebrewGroups.",
+                  "type": "string",
+                  "enum": [
+                   "together",
+                   "blocks"
+                  ]
                  }
                 },
                 "required": [

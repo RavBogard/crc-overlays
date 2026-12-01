@@ -13,7 +13,9 @@ const baselineCueJson=require('./cues.json');
 
 export type Layout=LayoutId;
 export type Presentation={hebrewFontSize?:number;transliterationFontSize?:number;translationFontSize?:number;titleFontSize?:number;hebrewLineHeight?:number;transliterationLineHeight?:number;translationLineHeight?:number;titleLineHeight?:number;hebrewLetterSpacing?:number;transliterationLetterSpacing?:number;translationLetterSpacing?:number;titleLetterSpacing?:number;hebrewFontFamily?:'noto-sans'|'david-libre'|'frank-ruhl-libre';bottomLayout?:'columns'|'stacked';bottomSplit?:number;verticalAlignment?:'top'|'center'|'bottom';legacyTitleWatermark?:boolean;keepHyphenatedWords?:boolean;largePrint?:boolean;alignment?:'start'|'center';centerTitle?:boolean;lineSpacing?:'compact'|'spacious';imageAssetId?:string;latinLineBreaks?:'preserve'|'paragraphs'|'phrases'};
-export type SourceGroup={sourceId:string;blockIds:string[]};
+/** `arrangement`: this group's own Together / In blocks, used when a panel shows each group
+ * separately (preserveGroups); absent, the group follows the graphic's arrangement. */
+export type SourceGroup={sourceId:string;blockIds:string[];arrangement?:TextArrangement};
 /**
  * C6: which text layers a graphic shows, and how they are arranged. `layers` and `arrangement`
  * are written only when they differ from what `includeTranslation` alone already implies, so
@@ -216,7 +218,8 @@ function parseGroups(value:unknown,label:string,kind:SourceBlock['kind'],snapsho
  if(!Array.isArray(value)||value.length<1||value.length>24)throw new AuthoringError('invalid_input',`${label} must contain 1-24 groups`);
  return value.map((raw,index)=>{
   const item=record(raw,`${label}[${index}]`);
-  onlyKeys(item,['sourceId','blockIds'],`${label}[${index}]`);
+  onlyKeys(item,kind==='bilingual'?['sourceId','blockIds','arrangement']:['sourceId','blockIds'],`${label}[${index}]`);
+  if(item.arrangement!==undefined&&item.arrangement!=='together'&&item.arrangement!=='blocks')throw new AuthoringError('invalid_input',`${label}[${index}].arrangement must be together or blocks`);
   const sourceId=text(item.sourceId,`${label}[${index}].sourceId`,160)!;
   const selected=source(sourceId,snapshots);
   if(!Array.isArray(item.blockIds)||item.blockIds.length<1||item.blockIds.length>48)throw new AuthoringError('invalid_input',`${label}[${index}].blockIds must contain 1-48 IDs`);
@@ -227,7 +230,7 @@ function parseGroups(value:unknown,label:string,kind:SourceBlock['kind'],snapsho
    const matches=kind==='source-en'?(block.kind==='source-en'||(block.kind==='bilingual'&&Boolean(block.en))):kind==='bilingual'?block.kind==='bilingual'||englishOnly(block):block.kind===kind;
    if(!matches)throw new AuthoringError('invalid_channel',`Block ${blockId} is not ${kind}`);
   }
-  return {sourceId,blockIds};
+  return {sourceId,blockIds,...(item.arrangement?{arrangement:item.arrangement as TextArrangement}:{})};
  });
 }
 
@@ -243,7 +246,8 @@ export function parseContent(value:unknown,snapshots:AuthoringSource[]=[]):Draft
   if(new Set(hebrewSequence).size!==hebrewSequence.length||new Set(transliterationSequence).size!==transliterationSequence.length)throw new AuthoringError('repeated_source_block','A source block may be selected only once per language');
   if(JSON.stringify(hebrewSequence)!==JSON.stringify(transliterationSequence))throw new AuthoringError('mismatched_source_coverage','Hebrew and transliteration must select the same ordered source blocks');
   if(input.preserveGroups!==undefined&&typeof input.preserveGroups!=='boolean')throw new AuthoringError('invalid_input','preserveGroups must be boolean');
-  if(input.preserveGroups===true&&JSON.stringify(hebrewGroups)!==JSON.stringify(transliterationGroups))throw new AuthoringError('mismatched_group_boundaries','Hebrew and transliteration must use the same passage groups when groups are shown separately');
+  const boundaries=(groups:SourceGroup[])=>JSON.stringify(groups.map(group=>[group.sourceId,group.blockIds]));
+  if(input.preserveGroups===true&&boundaries(hebrewGroups)!==boundaries(transliterationGroups))throw new AuthoringError('mismatched_group_boundaries','Hebrew and transliteration must use the same passage groups when groups are shown separately');
   // G9 - English-only passages ride beside Hebrew; English alone is an English graphic.
   if(!hebrewGroups.some(group=>group.blockIds.some(blockId=>!englishOnly(selectedBlock(group.sourceId,blockId,snapshots)))))throw new AuthoringError('english_only_selection','Every selected block is English only. Use mode original-en (or source-en for a source\'s own English) for an English graphic.');
   if(input.includeTranslation!==undefined&&typeof input.includeTranslation!=='boolean')throw new AuthoringError('invalid_input','includeTranslation must be boolean');
@@ -470,9 +474,11 @@ function englishOnlyRuns(content:BilingualContent,snapshots:AuthoringSource[]=[]
  */
 function composeContentRows(draft:Draft,content:BilingualContent,overrides:LocalVariantOverride[],layers:TextLayer[]):Array<{he:string;tr:string;en:string}>{
  if(draft.layout!=='left'&&draft.layout!=='right')return [];
+ // Shown separately, each group takes its own arrangement when it sets one, else the graphic's.
  if(content.preserveGroups)return content.hebrewGroups.flatMap((group,index)=>{
-  const within:BilingualContent={...content,preserveGroups:undefined,hebrewGroups:[group],transliterationGroups:[content.transliterationGroups[index]!]};
-  if(textArrangement(content)==='blocks')return composeContentRows(draft,within,overrides,layers);
+  const arrangement=group.arrangement??textArrangement(content);
+  const within:BilingualContent={...content,preserveGroups:undefined,arrangement,hebrewGroups:[group],transliterationGroups:[content.transliterationGroups[index]!]};
+  if(arrangement==='blocks')return composeContentRows(draft,within,overrides,layers);
   const row={
    he:layers.includes('he')?renderGroup(group,'he',draft.sourceSnapshots,overrides):'',
    tr:layers.includes('tr')?renderGroup(group,'tr',draft.sourceSnapshots,overrides):'',
