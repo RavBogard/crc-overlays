@@ -359,3 +359,9 @@ only its translation is a single channel and takes the full block, as any single
 .bottom .bottom-body[data-layout="stacked"] .prayer{grid-column:1;text-align:left}
 .bottom .bottom-body[data-layout="stacked"] .hebrew{text-align:right}
 .bottom .bottom-body[data-layout="stacked"] .translation:not(.single-channel){font-size:35px;line-height:1.24}
+
+/* Centered title (presentation.centerTitle, only with centered text). Each title centres in its own
+   box: beside a lower third's Hebrew accent title that box already stops short of it, and the side
+   panels stack the accent under the title, so it centres too. */
+.overlay[data-title-alignment="center"] .title:not(.title-accent){justify-content:center;text-align:center}
+.overlay[data-title-alignment="center"].left .title-accent,.overlay[data-title-alignment="center"].right .title-accent{justify-content:center;text-align:center}

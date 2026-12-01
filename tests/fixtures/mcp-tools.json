@@ -1048,6 +1048,10 @@
              "center"
             ]
            },
+           "centerTitle": {
+            "description": "With alignment center, also center the title (and, on side panels, the Hebrew accent title under it). Ignored otherwise.",
+            "type": "boolean"
+           },
            "lineSpacing": {
             "type": "string",
             "enum": [
@@ -1308,6 +1312,10 @@
              "start",
              "center"
             ]
+           },
+           "centerTitle": {
+            "description": "With alignment center, also center the title (and, on side panels, the Hebrew accent title under it). Ignored otherwise.",
+            "type": "boolean"
            },
            "lineSpacing": {
             "type": "string",
@@ -1582,6 +1590,10 @@
              "start",
              "center"
             ]
+           },
+           "centerTitle": {
+            "description": "With alignment center, also center the title (and, on side panels, the Hebrew accent title under it). Ignored otherwise.",
+            "type": "boolean"
            },
            "lineSpacing": {
             "type": "string",
@@ -2496,6 +2508,10 @@
         "center"
        ]
       },
+      "centerTitle": {
+       "description": "With alignment center, also center the title (and, on side panels, the Hebrew accent title under it). Ignored otherwise.",
+       "type": "boolean"
+      },
       "lineSpacing": {
        "type": "string",
        "enum": [
@@ -3313,6 +3329,10 @@
         "start",
         "center"
        ]
+      },
+      "centerTitle": {
+       "description": "With alignment center, also center the title (and, on side panels, the Hebrew accent title under it). Ignored otherwise.",
+       "type": "boolean"
       },
       "lineSpacing": {
        "type": "string",
@@ -7940,6 +7960,10 @@
         "center"
        ]
       },
+      "centerTitle": {
+       "description": "With alignment center, also center the title (and, on side panels, the Hebrew accent title under it). Ignored otherwise.",
+       "type": "boolean"
+      },
       "lineSpacing": {
        "type": "string",
        "enum": [
@@ -11551,6 +11575,10 @@
           "start",
           "center"
          ]
+        },
+        "centerTitle": {
+         "description": "With alignment center, also center the title (and, on side panels, the Hebrew accent title under it). Ignored otherwise.",
+         "type": "boolean"
         },
         "lineSpacing": {
          "type": "string",
