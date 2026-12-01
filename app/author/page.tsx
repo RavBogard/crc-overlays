@@ -8,6 +8,7 @@ import { templateLayoutFor } from "@/lib/layout-label";
 import type { AccessRole } from "@/lib/access";
 import type { PublicWorkspace } from "@/lib/workspace";
 import WorkspaceHeader from "@/components/workspace-header";
+import { GraphicNote, useGraphicNotes } from "@/components/graphic-note";
 import { AuthoringApiError, authoringCall } from "./api";
 import {
   draftHasUnpublishedWork,
@@ -77,6 +78,7 @@ export default function AuthorPage() {
     try { localStorage.setItem(LIBRARY_COLLAPSED_KEY, next ? "1" : "0"); } catch { /* Private browsing still folds the rail for this visit. */ }
   };
   const [role, setRole] = useState<AccessRole | undefined>(undefined);
+  const graphicNotes = useGraphicNotes(key);
   const [workspaceLabel, setWorkspaceLabel] = useState<string | null>(null);
   const [workspace, setWorkspace] = useState<PublicWorkspace | null>(null);
   const [drafts, setDrafts] = useState<Draft[]>([]);
@@ -908,6 +910,8 @@ export default function AuthorPage() {
 
                 <DetailsEditor form={form} changeForm={changeForm} nameWarning={nameWarning}
                   useSuggestedName={() => { if (nameWarning) changeForm({ name: nameWarning.suggestedName }); }} />
+                {/* A saved graphic's published cue keeps the draft's ID, so this is the note the Live page shows. */}
+                {draft && <GraphicNote graphicId={draft.id} note={graphicNotes.notes[draft.id] || ""} save={graphicNotes.save} />}
                 <LookDrawer form={form} templates={templates} selectedDensity={selectedDensity} changeForm={changeForm}
                   workspace={workspace} assets={assets} assetError={assetError} busy={busy} uploadAsset={uploadAsset}
                   setAssetArchived={(asset, archived) => void setAssetArchived(asset, archived)}
